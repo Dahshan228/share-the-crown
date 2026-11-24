@@ -135,7 +135,7 @@ public class HostPanel : BaseUI
             CreateLobby(new LobbyCreationRequest
             {
                 Name = nameField.text,
-                MaxPlayers = int.Parse(maxPlayersField.text),
+                MaxPlayers = int.TryParse(maxPlayersField.text, out var maxPlayers) ? Mathf.Clamp(maxPlayers, 2, 250) : 8,
                 Password = passwordField.text,
                 CheatsEnabled = enableCheatsToggle.Toggle.isOn,
                 Type = friendsOnlyToggle.Toggle.isOn ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypePublic

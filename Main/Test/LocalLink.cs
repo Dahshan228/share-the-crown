@@ -29,6 +29,9 @@ public static class LocalLink
     public static CSteamID HostId => new(IndividualBase + 1001);
     public static string Name { get; private set; } = "tester";
 
+    // Negative control for the test itself: run with a fix switched off and the matching checks must fail.
+    public static bool DisableCloseAllFix { get; private set; }
+
     public struct Message
     {
         public CSteamID Peer;
@@ -65,6 +68,7 @@ public static class LocalLink
                 case "-tfmp-role": IsHost = args[i + 1] == "host"; Name = args[i + 1]; Enabled = true; break;
                 case "-tfmp-port": Port = int.Parse(args[i + 1]); break;
                 case "-tfmp-scenario": Scenario = args[i + 1]; break;
+                case "-tfmp-disable": DisableCloseAllFix = args[i + 1] == "closeall"; break;
             }
         }
 

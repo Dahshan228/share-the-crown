@@ -63,7 +63,8 @@ public partial class TestDriver
         yield return Pumped(ChunkedRunCheck());
         yield return Pumped(FakeCycle(1, clientBack: true, defeat: false, Equipment.HeavyArmor, Equipment.ArcherySkills));
         yield return Pumped(FakeCycle(2, clientBack: false, defeat: false, Equipment.ArcherySkills, Equipment.HeavyArmor));
-        yield return Pumped(FakeCycle(3, clientBack: true, defeat: true, Equipment.MeleeDamage, Equipment.RangedDamage));
+        yield return Pumped(FakeCycle(3, clientBack: true, defeat: true, Equipment.MeleeDamage, Equipment.RangedDamage, levelUp: true));
+        yield return Pumped(FakeCycle(4, clientBack: false, defeat: true, Equipment.HeavyArmor, Equipment.RangedDamage, levelUp: true, restart: true));
 
         // The second player leaves: the host must carry on alone without errors.
         _fake.Close();
@@ -99,7 +100,8 @@ public partial class TestDriver
         return saves.Exists(saves.GetFullSavePath(level + ".json"));
     }
 
-    private IEnumerator FakeCycle(int n, bool clientBack, bool defeat, Equipment hostPerk, Equipment clientPerk)
+    private IEnumerator FakeCycle(int n, bool clientBack, bool defeat, Equipment hostPerk, Equipment clientPerk,
+        bool levelUp = false, bool restart = false)
     {
         var tag = $"[fake cycle {n}]";
         var mutator = Equipment.Turtle;
@@ -191,6 +193,28 @@ public partial class TestDriver
             () => (defeat ? _fake.Resigns : _fake.Victories) > before, 20f);
         yield return Until($"{tag} host end screen shown", EndFrameUp, 25f);
         yield return Wait(4f);
+
+        if (levelUp)
+        {
+            // The XP "Level Up" screen opens on top of the end screen and keeps it visible underneath.
+            UIFrameManager.ShowLevelUpReward();
+            yield return Wait(2f);
+        }
+
+        if (restart)
+        {
+            // "Retry day": the host presses it; every other player is closed by the transition, not by a button.
+            SceneTransitionManager.instance.RestartCurrentLevel();
+            yield return Wait(4f);
+            yield return Until($"{tag} day restarted", () => InMatch, 120f);
+            yield return Until($"{tag} both pawns back", () => AllPawnsPresent, 60f);
+            yield return Wait(8f);
+            Check($"{tag} defeat/victory screen gone after the restart", !EndFrameUp());
+            Check($"{tag} no UI frame stuck after the restart", UIFrameManager.instance.ActiveFrame == null,
+                UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
+            Check($"{tag} restarted match is running", LocalGamestate.Instance.CurrentState == LocalGamestate.State.InMatch);
+            yield break;
+        }
 
         // Back to the map, pressed by either side.
         var cycleStartUnlocks = _fake.UnlockPackets;

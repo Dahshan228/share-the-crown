@@ -788,12 +788,7 @@ public class Network : MonoBehaviour
     private void OnSessionRequest(SteamNetworkingMessagesSessionRequest_t request)
     {
         Plugin.Log.LogInfoFiltered("Network", $"Received session request {request.m_identityRemote.GetSteamID().m_SteamID}");
-        if (_peers.Count < MaxPlayers)
-        {
-            Plugin.Log.LogInfoFiltered("Network", $"Server Full");
-            return;
-        }
-
+        // The player cap is enforced by the Steam lobby's member limit.
         var id = request.m_identityRemote.GetSteamID();
         if (_peers.Contains(id))
         {

@@ -125,7 +125,11 @@ public class PlayerManager
         OnPlayerRemoved?.Invoke(data);
         Plugin.Log.LogInfo($"Destroying player {data.SteamID}:{player}");
         DestroyPawn(data.Object);
-        _steamToPlayer.Remove(data.SteamID);
+        if (_steamToPlayer.TryGetValue(data.SteamID, out var mapped) && mapped == data)
+        {
+            _steamToPlayer.Remove(data.SteamID);
+        }
+
         _players.Remove(player);
         
         // TODO: Update spawn ids.

@@ -12,6 +12,11 @@ public class VictoryPacket : BasePacket
     public override Channel Channel => Channel.Game;
     public override bool ShouldPropagate => true;
 
+    public override bool CanHandle(Steamworks.CSteamID sender)
+    {
+        return Plugin.Instance.Network.IsServer(sender);
+    }
+
     public override void Send(Buffer writer) { }
 
     public override void Receive(Buffer reader) { }

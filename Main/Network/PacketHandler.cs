@@ -735,6 +735,12 @@ public static class PacketHandler
         }
     }
 
+    // A destroyed GameObject is not a C# null, so `go?.GetComponent<T>()` throws on one; use Unity's check instead.
+    private static T Live<T>(GameObject go) where T : Component
+    {
+        return go != null ? go.GetComponent<T>() : null;
+    }
+
     private static void HandleCommandAdd(SteamNetworkingIdentity sender, BasePacket ipacket)
     {
         var packet = (CommandAddPacket)ipacket;
@@ -747,7 +753,7 @@ public static class PacketHandler
         var command = player.Object.GetComponent<CommandUnits>();
         foreach (var unit in packet.Units)
         {
-            var component = unit.Get()?.GetComponent<PathfindMovementPlayerunit>();
+            var component = Live<PathfindMovementPlayerunit>(unit.Get());
             if (component != null)
             {
                 CommandUnitsPatch.AddUnit(command, component);
@@ -768,7 +774,7 @@ public static class PacketHandler
         CommandUnitsPatch.EmitWaypoint(command, packet.Units.Count > 0);
         foreach (var unit in packet.Units)
         {
-            var component = unit.Unit.Get()?.GetComponent<PathfindMovementPlayerunit>();
+            var component = Live<PathfindMovementPlayerunit>(unit.Unit.Get());
             if (component != null)
             {
                 CommandUnitsPatch.PlaceUnit(command, component, unit.Home);
@@ -793,7 +799,7 @@ public static class PacketHandler
         
         foreach (var unit in packet.Units)
         {
-            var component = unit.Unit.Get()?.GetComponent<PathfindMovementPlayerunit>();
+            var component = Live<PathfindMovementPlayerunit>(unit.Unit.Get());
             if (component != null)
             {
                 CommandUnitsPatch.HoldPosition(component, unit.Home);
@@ -835,7 +841,7 @@ public static class PacketHandler
             return;
         }
 
-        var target = packet.Target.Get()?.GetComponent<TaggedObject>();
+        var target = Live<TaggedObject>(packet.Target.Get());
         var traverse = Traverse.Create(attack);
         traverse.Field<TaggedObject>("preferredTarget").Value = target;
         traverse.Field<bool>("preferredTargetPreviouslySet").Value = target != null;

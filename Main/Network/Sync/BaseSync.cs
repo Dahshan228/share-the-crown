@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using HarmonyLib;
 using Steamworks;
 using ThronefallMP.Network.Packets;
@@ -106,6 +106,9 @@ public abstract class BaseSync
     public void Reset()
     {
         _states.Clear();
+        _state.LastPacket = null;
+        _state.ForceTimer = 0;
+        _state.MinWaitTimer = 0;
     }
 
     public void OnConnected(CSteamID id)
