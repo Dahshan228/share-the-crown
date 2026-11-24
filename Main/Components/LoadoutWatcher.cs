@@ -31,6 +31,7 @@ public class LoadoutWatcher : MonoBehaviour
         var online = network.Online;
 
         ClearStrandedEndScreen(online, inLevelSelect);
+        SaveSlot.ResetIfRequested();
 
         // Heartbeat + state-transition logging to disambiguate "no diag lines" cases.
         var popupOpen = LoadoutFrames.PopupOpen;

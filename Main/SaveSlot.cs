@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
@@ -44,6 +45,33 @@ public static class SaveSlot
         PerkManager.ResetAllProgress();
         LoadGame.Invoke(saves, new object[] { false });
         Plugin.Log.LogInfo($"Using {(multiplayer ? "multiplayer" : "single player")} saves");
+    }
+
+    // Drop-a-file reset: if the reset-mp-save.flag file exists in the BepInEx folder, copy every MP_ entry to a plain-file backup, delete
+    // them from the cloud-save blob, and let the game's own VFS push write it out. The solo saves are never touched.
+    // Runs only while on the solo slot, so the live in-memory multiplayer state is never half-reset.
+    public static void ResetIfRequested()
+    {
+        var flag = Path.Combine(Paths.BepInExRootPath, "reset-mp-save.flag");
+        if (Multiplayer || !File.Exists(flag) || !VFS.HasInitialData())
+        {
+            return;
+        }
+
+        var vfs = Traverse.Create(typeof(VFS));
+        var files = vfs.Field<Dictionary<string, byte[]>>("sVFSData").Value;
+        var mp = files.Where(f => f.Key.StartsWith(Prefix)).ToList();
+        var dir = Path.Combine(Paths.BepInExRootPath, $"mp-save-backup-{System.DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(dir);
+        foreach (var file in mp)
+        {
+            File.WriteAllBytes(Path.Combine(dir, string.Join("_", file.Key.Split(Path.GetInvalidFileNameChars()))), file.Value);
+            files.Remove(file.Key);
+        }
+
+        vfs.Field<bool>("sbDirty").Value = true;
+        File.Delete(flag);
+        Plugin.Log.LogInfo($"Reset multiplayer save: removed {mp.Count} MP_ entries (backup in {dir}), solo saves untouched");
     }
 
     // One-time plain-file copy of the existing saves before the first multiplayer session ever touches them.
