@@ -1,0 +1,127 @@
+﻿using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using Steamworks;
+using ThronefallMP.Components;
+using ThronefallMP.Network.Packets;
+using ThronefallMP.Network.Packets.Sync;
+using ThronefallMP.Utils;
+using UnityEngine;
+
+namespace ThronefallMP.Network.Sync;
+
+public class AllyPathfinderSync : BaseTargetSync
+{
+    // Paths change rarely (only on repath); cap to ~10 Hz instead of riding the host frame rate.
+    protected override float MinWaitTimer => 0.1f;
+
+    protected override IEnumerable<(IdentifierData id, GameObject target)> Targets()
+    {
+        foreach (var data in Identifier.GetIdentifiers(IdentifierType.Ally))
+        {
+            // Skip ally identifiers whose target isn't a movable player unit (destroyed, or a structure without a
+            // PathfindMovementPlayerunit); CreateSyncPacket dereferences that component and would NRE otherwise.
+            if (data.target == null || data.target.GetComponent<PathfindMovementPlayerunit>() == null)
+            {
+                continue;
+            }
+
+            yield return (new IdentifierData { Type = IdentifierType.Ally, Id = data.id }, data.target);
+        }
+    }
+
+    protected override BasePacket CreateSyncPacket(CSteamID peer, IdentifierData id, GameObject target)
+    {
+        var pathfinder = target.GetComponent<PathfindMovementPlayerunit>();
+        var nextPathPointIndex = Traverse.Create(pathfinder).Field<int>("nextPathPointIndex");
+        var path = Traverse.Create(pathfinder).Field<List<Vector3>>("path");
+        var followingPlayer = Traverse.Create(pathfinder).Field<bool>("followingPlayer");
+        var seekToTaggedObj = Traverse.Create(pathfinder).Field<TaggedObject>("seekToTaggedObj");
+        var seekToTaggedObjId = IdentifierData.Invalid;
+        if (seekToTaggedObj.Value != null)
+        {
+            seekToTaggedObjId = new IdentifierData(seekToTaggedObj.Value.GetComponent<Identifier>());
+        }
+        else if (followingPlayer.Value)
+        {
+            // We don't care which player because it sets it to null anyway.
+            seekToTaggedObjId = new IdentifierData { Type = IdentifierType.Player };
+        }
+        
+        return new SyncAllyPathfinderPacket
+        {
+            Ally = id.Id,
+            TargetObject = seekToTaggedObjId,
+            HomePosition = pathfinder.HomePosition,
+            HasReachedHomePositionAlready = pathfinder.HasReachedHomePositionAlready,
+            Slowed = pathfinder.IsSlowed,
+            PathIndex = (ushort)nextPathPointIndex.Value,
+            Path = path.Value
+        };
+    }
+
+    protected override bool Compare(CSteamID peer, IdentifierData id, GameObject target, BasePacket current, BasePacket last)
+    {
+        var a = (SyncAllyPathfinderPacket)current;
+        var b = (SyncAllyPathfinderPacket)last;
+
+        if (a.Path.Count != b.Path.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Path.Count; ++i)
+        {
+            // BUGFIX: was '< EpsilonSqr' (≈0), which flagged identical paths as changed and resent the whole
+            // path every frame (flooding the reliable channel). A point counts as changed when it DIFFERS.
+            if ((a.Path[i] - b.Path[i]).sqrMagnitude > Helpers.PositionEpsilonSqr)
+            {
+                return false;
+            }
+        }
+
+        return a.TargetObject.Type == b.TargetObject.Type
+               && a.TargetObject.Id == b.TargetObject.Id
+               && (a.HomePosition - b.HomePosition).sqrMagnitude < Helpers.PositionEpsilonSqr
+               && a.HasReachedHomePositionAlready == b.HasReachedHomePositionAlready
+               && a.Slowed == b.Slowed;
+    }
+
+    public override bool CanHandle(BasePacket packet)
+    {
+        return packet.TypeID == SyncAllyPathfinderPacket.PacketID;
+    }
+
+    public override void Handle(CSteamID peer, BasePacket packet)
+    {
+        var sync = (SyncAllyPathfinderPacket)packet;
+        var ally = Identifier.GetGameObject(IdentifierType.Ally, sync.Ally);
+        if (ally == null)
+        {
+            Plugin.Log.LogInfoFiltered("PathfindingAllySync", $"Ally {sync.Ally} not found, discarding");
+            return;
+        }
+        
+        var pathfinder = ally.GetComponent<PathfindMovementPlayerunit>();
+        var targetPosition = Traverse.Create(pathfinder).Field<Vector3>("seekToTargetPos");
+        var walkingHome = Traverse.Create(pathfinder).Field<bool>("currentlyWalkingHome");
+        var hasReachedHomePositionAlready = Traverse.Create(pathfinder).Field<bool>("hasReachedHomePositionAlready");
+        var followingPlayer = Traverse.Create(pathfinder).Field<bool>("followingPlayer");
+        var slowedFor = Traverse.Create(pathfinder).Field<float>("slowedFor");
+        var nextPathPointIndex = Traverse.Create(pathfinder).Field<int>("nextPathPointIndex");
+        var path = Traverse.Create(pathfinder).Field<List<Vector3>>("path");
+        var seekToTaggedObj = Traverse.Create(pathfinder).Field<TaggedObject>("seekToTaggedObj");
+        var target = sync.TargetObject.Get();
+        var isTargetNull = sync.TargetObject.Type == IdentifierType.Invalid;
+        
+        pathfinder.HomePosition = sync.HomePosition;
+        followingPlayer.Value = sync.TargetObject.Type == IdentifierType.Player;
+        targetPosition.Value = followingPlayer.Value || walkingHome.Value || target == null ? pathfinder.HomePosition : target.transform.position;
+        seekToTaggedObj.Value = isTargetNull || sync.TargetObject.Type == IdentifierType.Player ? null : target.GetComponent<TaggedObject>();
+        walkingHome.Value = isTargetNull;
+        hasReachedHomePositionAlready.Value = sync.HasReachedHomePositionAlready;
+        slowedFor.Value = sync.Slowed ? float.MaxValue : float.MinValue;
+        nextPathPointIndex.Value = sync.PathIndex;
+        path.Value = sync.Path;
+    }
+}

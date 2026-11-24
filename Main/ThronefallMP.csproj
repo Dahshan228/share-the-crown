@@ -1,0 +1,86 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>com.badwolf.thronefall_mp</AssemblyName>
+    <Description>Multiplayer mod for Thronefall</Description>
+    <Version>1.2.2</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <PackageId>Thronefall Multiplayer</PackageId>
+    <Title>Thronefall Multiplayer</Title>
+    <Authors>Rikhardur Bjarni Einarsson (BadWolf)</Authors>
+    <Copyright>All rights reserved</Copyright>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <OutputPath>..\bin\Main\Debug\</OutputPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
+    <OutputPath>..\bin\Main\Release\</OutputPath>
+    <DebugSymbols>true</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Analyzers" Version="1.*" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.*" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="1.*" />
+  </ItemGroup>
+
+  <!-- Xbox/Game Pass port: compile against the game's own Unity 6 modules, not the 2022.3 NuGet stubs. -->
+  <ItemGroup>
+    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\UnityEngine.dll" Private="false" />
+    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\PackageTools.dll" Private="false" />
+    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\Drawing.dll" Private="false" />
+    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\UnityEngine.*Module.dll" Private="false" />
+  </ItemGroup>
+  
+  <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
+  </ItemGroup>
+  
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>..\lib\Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="AstarPathfindingProject">
+      <HintPath>..\lib\AstarPathfindingProject.dll</HintPath>
+    </Reference>
+    <Reference Include="com.rlabrecque.steamworks.net">
+      <HintPath>..\lib\com.rlabrecque.steamworks.net.dll</HintPath>
+    </Reference>
+    <Reference Include="MMHOOK_Assembly-CSharp">
+      <HintPath>..\lib\MMHOOK_Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="MoreMountains.Feedbacks">
+      <HintPath>..\lib\MoreMountains.Feedbacks.dll</HintPath>
+    </Reference>
+    <Reference Include="MPUIKit">
+      <HintPath>..\lib\MPUIKit.dll</HintPath>
+    </Reference>
+    <Reference Include="Rewired_Core">
+      <HintPath>..\lib\Rewired_Core.dll</HintPath>
+    </Reference>
+    <Reference Include="ShapesRuntime">
+      <HintPath>..\lib\ShapesRuntime.dll</HintPath>
+    </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>..\lib\Unity.TextMeshPro.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>..\lib\UnityEngine.UI.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  
+  <ItemGroup>
+    <None Remove="Assets\lock-icon.png" />
+    <EmbeddedResource Include="Assets\lock-icon.png" />
+    <None Remove="Assets\crown.png" />
+    <EmbeddedResource Include="Assets\crown.png" />
+    <None Remove="Assets\blank.png" />
+    <EmbeddedResource Include="Assets\blank.png" />
+  </ItemGroup>
+
+</Project>
