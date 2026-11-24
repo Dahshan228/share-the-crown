@@ -45,7 +45,7 @@ public static class LevelStartGatePatch
             LoadoutState.WeaponPicks.TryGetValue(player.Id, out var pick);
             if (pick == Equipment.Invalid)
             {
-                var name = SteamFriends.GetFriendPersonaName(player.SteamID);
+                var name = ThronefallMP.Network.Network.NameOf(player.SteamID);
                 UIManager.CreateMessageDialog(
                     "Not so fast",
                     $"Waiting for {name} to pick a weapon.");

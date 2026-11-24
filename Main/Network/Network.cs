@@ -11,6 +11,7 @@ using ThronefallMP.Network.Packets.Game;
 using ThronefallMP.Network.Packets.PlayerCommand;
 using ThronefallMP.Network.Packets.Sync;
 using ThronefallMP.Network.Sync;
+using ThronefallMP.Test;
 using ThronefallMP.UI;
 using ThronefallMP.Utils;
 using UnityEngine;
@@ -60,7 +61,13 @@ public class Network : MonoBehaviour
     public bool Online { get; private set; }
     public CSteamID Owner { get; private set; }
     public CSteamID Lobby { get; private set; }
-    public static CSteamID SteamId => SteamUser.GetSteamID();
+    public static CSteamID SteamId => LocalLink.Enabled ? LocalLink.MyId : SteamUser.GetSteamID();
+    public static readonly CSteamID LocalLobby = new(109775241181767712UL);
+
+    public static string NameOf(CSteamID id)
+    {
+        return LocalLink.Enabled ? (id == LocalLink.HostId ? "host" : "client") : SteamFriends.GetFriendPersonaName(id);
+    }
 
     private string _password;
     private byte[] _chatBuffer = new byte[4096];
@@ -171,7 +178,7 @@ public class Network : MonoBehaviour
         player.SpawnID = (byte)(Plugin.Instance.PlayerManager.GetAllPlayers().Max(p => p.SpawnID) + 1);
         Plugin.Instance.PlayerManager.InstantiatePlayer(player, player.SpawnLocation);
 
-        var username = SteamFriends.GetFriendPersonaName(id);
+        var username = NameOf(id);
         HandleMessage("Server", $"{username} joined");
         
         var packet = new PeerListPacket();
@@ -198,6 +205,10 @@ public class Network : MonoBehaviour
             sid.SetSteamID(id);
             SendSingle(unlocks, sid);
         }
+
+        var joinSid = new SteamNetworkingIdentity();
+        joinSid.SetSteamID(id);
+        SendSingle(PacketHandler.BuildHostProgressPacket(), joinSid);
     }
 
     public void KickPeer(CSteamID id, DisconnectPacket.Reason reason)
@@ -237,6 +248,11 @@ public class Network : MonoBehaviour
 
     private bool HandleChannel(Channel channel)
     {
+        if (LocalLink.Enabled)
+        {
+            return HandleLocalChannel(channel);
+        }
+
         var received = SteamNetworkingMessages.ReceiveMessagesOnChannel(
             (int)channel,
             _messages,
@@ -277,8 +293,73 @@ public class Network : MonoBehaviour
         return received != 0;
     }
     
+    private bool HandleLocalChannel(Channel channel)
+    {
+        var any = false;
+        while (LocalLink.TryTake((byte)channel, out var message))
+        {
+            any = true;
+            try
+            {
+                var identity = new SteamNetworkingIdentity();
+                identity.SetSteamID(message.Peer);
+                var buffer = new Buffer(message.Data.Length);
+                Array.Copy(message.Data, buffer.Data, message.Data.Length);
+                if (_peers.Contains(message.Peer))
+                {
+                    HandlePacket(ref identity, buffer, PacketTypes);
+                }
+                else if (_pendingPeers.Contains(message.Peer))
+                {
+                    HandlePacket(ref identity, buffer, PendingPeerPacketTypes);
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Exception handling packet on channel {channel}: {e}");
+            }
+        }
+
+        return any;
+    }
+
+    public void LocalLinkSessionRequest(CSteamID id)
+    {
+        Plugin.Log.LogInfoFiltered("Network", $"Received session request {id.m_SteamID}");
+        if (!Server || _peers.Contains(id))
+        {
+            return;
+        }
+
+        Plugin.Log.LogInfoFiltered("Network", $"Accepted {id.m_SteamID}");
+        _pendingPeers.Add(id);
+    }
+
+    public void LocalLinkPeerLeft(CSteamID id)
+    {
+        OnPeerLeft(id);
+    }
+
+    // Test entry point (what choosing a lobby in the list does): join the localhost host.
+    public bool LocalConnect(string password)
+    {
+        if (!LocalLink.TryConnect())
+        {
+            return false;
+        }
+
+        CloseLobby();
+        Connect(LocalLobby, password);
+        return true;
+    }
+
     private void Update()
     {
+        if (LocalLink.Enabled)
+        {
+            LocalLink.PumpEvents();
+        }
+
         if (_peers.Count > 0 || _pendingPeers.Count > 0)
         {
             foreach (var channel in Enum.GetValues(typeof(Channel)))
@@ -326,6 +407,13 @@ public class Network : MonoBehaviour
             Lobby.Clear();
         }
 
+        if (LocalLink.Enabled)
+        {
+            LocalLink.Disconnect();
+            _peers.Clear();
+            _pendingPeers.Clear();
+        }
+
         _password = null;
         _lastOrderedPackages.Clear();
     }
@@ -351,10 +439,10 @@ public class Network : MonoBehaviour
     {
         CloseLobby();
         
-        Plugin.Log.LogInfoFiltered("Network", $"Switched to Host in lobby {lobby.m_SteamID} server {SteamUser.GetSteamID()}");
+        Plugin.Log.LogInfoFiltered("Network", $"Switched to Host in lobby {lobby.m_SteamID} server {SteamId}");
         _password = password;
         Lobby = lobby;
-        Owner = SteamUser.GetSteamID();
+        Owner = SteamId;
         Server = true;
         Online = true;
         Plugin.Instance.PlayerManager.Clear();
@@ -363,6 +451,10 @@ public class Network : MonoBehaviour
         player.SpawnID = 0;
         Plugin.Instance.PlayerManager.InstantiatePlayer(player, player.SpawnLocation);
         SteamMatchmaking.SetLobbyJoinable(lobby, true);
+        if (LocalLink.Enabled)
+        {
+            LocalLink.StartHost();
+        }
     }
 
     public void ConnectLobby(CSteamID lobby, string password)
@@ -380,7 +472,7 @@ public class Network : MonoBehaviour
         Server = false;
         Online = true;
         Plugin.Instance.PlayerManager.Clear();
-        Owner = SteamMatchmaking.GetLobbyOwner(lobby);
+        Owner = LocalLink.Enabled ? LocalLink.HostId : SteamMatchmaking.GetLobbyOwner(lobby);
         
         Plugin.Log.LogInfoFiltered("Network", $"Sending approval packet to server {Owner.m_SteamID}");
         PacketHandler.AwaitingConnectionApproval = true;
@@ -417,6 +509,14 @@ public class Network : MonoBehaviour
         if (!Server || !Online || !Lobby.IsValid())
         {
             return;
+        }
+
+        if (scene.name == "_LevelSelect" && _peers.Count > 0)
+        {
+            // Back on the map: hand everyone the host's progress so newly unlocked levels are unlocked for all.
+            Send(PacketHandler.BuildHostProgressPacket());
+            // Winning can unlock new items for the host; the joined players' loadout lists must follow.
+            Send(PacketHandler.BuildHostUnlocksPacket());
         }
 
         Plugin.Log.LogInfoFiltered("Network", $"Can join lobby: {SceneManager.GetSceneByName("_LevelSelect").isLoaded}");
@@ -457,9 +557,9 @@ public class Network : MonoBehaviour
         if (handleLocal)
         {
             var id = new SteamNetworkingIdentity();
-            if (SteamBootstrap.Initialized)
+            if (SteamBootstrap.Initialized || LocalLink.Enabled)
             {
-                id.SetSteamID(SteamUser.GetSteamID());
+                id.SetSteamID(SteamId);
             }
             
             PacketHandler.HandlePacket(id, basePacket);
@@ -480,6 +580,12 @@ public class Network : MonoBehaviour
         {
             Plugin.Log.LogInfoFiltered("Network", $"Trying to send with an invalid id '{target.GetSteamID().m_SteamID}'");
             Plugin.Log.LogInfoFiltered("Network", Environment.StackTrace);
+            return;
+        }
+
+        if (LocalLink.Enabled)
+        {
+            LocalLink.Send(target.GetSteamID(), buffer.Data, buffer.WriteHead, (byte)channel);
             return;
         }
 
@@ -530,6 +636,8 @@ public class Network : MonoBehaviour
         { LoadoutClosePacket.PacketID, typeof(LoadoutClosePacket) },
         { LoadoutStateRequestPacket.PacketID, typeof(LoadoutStateRequestPacket) },
         { HostUnlocksPacket.PacketID, typeof(HostUnlocksPacket) },
+        { HostProgressPacket.PacketID, typeof(HostProgressPacket) },
+        { HostMatchSavePacket.PacketID, typeof(HostMatchSavePacket) },
         { CombinedPacket.PacketID, typeof(CombinedPacket) },
         { DamageFeedbackPacket.PacketID, typeof(DamageFeedbackPacket) },
         { DayNightPacket.PacketID, typeof(DayNightPacket) },
@@ -735,19 +843,24 @@ public class Network : MonoBehaviour
             return;
         }
         
-        Plugin.Log.LogInfoFiltered("Network", $"{update.m_ulSteamIDUserChanged} left");
+        OnPeerLeft(new CSteamID(update.m_ulSteamIDUserChanged));
+    }
 
-        var id = new CSteamID(update.m_ulSteamIDUserChanged);
+    private void OnPeerLeft(CSteamID id)
+    {
+        Plugin.Log.LogInfoFiltered("Network", $"{id.m_SteamID} left");
+
         var player = Plugin.Instance.PlayerManager.Get(id);
         if (player != null)
         {
             Plugin.Log.LogInfoFiltered("Network", $"Destroying player {player.Id}");
             Plugin.Instance.PlayerManager.Remove(player.Id);
-            var username = SteamFriends.GetFriendPersonaName(new CSteamID(update.m_ulSteamIDUserChanged));
+            var username = NameOf(id);
             HandleMessage("Server", $"Player {username} left");
         }
 
         _peers.Remove(id);
+        _pendingPeers.Remove(id);
         if (Owner == id)
         {
             MigrateServer();
@@ -756,6 +869,13 @@ public class Network : MonoBehaviour
 
     private void MigrateServer()
     {
+        if (LocalLink.Enabled)
+        {
+            // No host migration over the test link: the session simply ends.
+            Local();
+            return;
+        }
+
         Owner = SteamMatchmaking.GetLobbyOwner(Lobby);
         Plugin.Log.LogInfoFiltered("Network", $"Host disconnected migrating server to {Owner.m_SteamID}");
         if (Owner == SteamUser.GetSteamID())
@@ -776,6 +896,6 @@ public class Network : MonoBehaviour
 
     public bool IsServer(CSteamID id)
     {
-        return SteamMatchmaking.GetLobbyOwner(Lobby) == id;
+        return LocalLink.Enabled ? id == Owner : SteamMatchmaking.GetLobbyOwner(Lobby) == id;
     }
 }

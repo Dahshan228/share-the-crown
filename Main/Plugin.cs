@@ -22,7 +22,7 @@ namespace ThronefallMP
     {
         // "xbox" keeps this port's lobbies apart from everything else on the shared Spacewar app id; bump "r" on
         // any gameplay change so mismatched builds can't see or join each other.
-        public const string VersionString = $"thronefall_mp_xbox_r4_{PluginInfo.PLUGIN_VERSION}";
+        public const string VersionString = $"thronefall_mp_xbox_r5_{PluginInfo.PLUGIN_VERSION}";
         public static readonly System.Random Random = new();
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
@@ -57,6 +57,12 @@ namespace ThronefallMP
             Logger.LogInfo($"===== Thronefall Multiplayer v{PluginInfo.PLUGIN_VERSION} =====");
             Log = Logger;
             Log.LogInfo($"Little Endian: {BitConverter.IsLittleEndian}");
+
+            Test.LocalLink.Init();
+            if (Test.LocalLink.Enabled)
+            {
+                gameObject.AddComponent<Test.TestDriver>();
+            }
 
             SteamBootstrap.Init(gameObject);
             if (SteamBootstrap.Initialized)

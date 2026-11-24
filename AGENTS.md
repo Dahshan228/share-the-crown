@@ -106,3 +106,10 @@ Thunderstore manually (`biggestBlackest-ThronefallMultiplayerContinued`). Plugin
 - Commit per logical change directly to `main`; push to `fork`. Releases only when the user asks.
 - No test framework: build = validation, plus live 2-player testing by the user. Don't add
   speculative verification runs — ship and let the user confirm.
+
+## Host authority (read before adding anything that touches saves, unlocks, or settings)
+
+The host is the only source of truth in a session; a joined player's own saves, progress and static state must never
+decide anything in the shared game. See `docs/host-authority.md` for the full inventory, the feature checklist, and how
+to run the host-side test (`-tfmp-role host -tfmp-scenario fake`). Run it after any change to loadout, level start,
+victory/defeat, or save handling.

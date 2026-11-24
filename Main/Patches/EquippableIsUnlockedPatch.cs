@@ -15,6 +15,12 @@ public static class EquippableIsUnlockedPatch
             return;
         }
 
+        if (Test.LocalLink.Enabled)
+        {
+            __result = true;
+            return;
+        }
+
         var network = Plugin.Instance?.Network;
         if (network == null || !network.Online || network.Server)
         {

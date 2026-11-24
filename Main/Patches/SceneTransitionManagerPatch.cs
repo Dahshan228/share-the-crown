@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using HarmonyLib;
 using Steamworks;
 using ThronefallMP.Components;
@@ -90,6 +90,13 @@ public static class SceneTransitionManagerPatch
         
         CurrentScene = scene;
         InLevelSelect = self.levelSelectScene == scene;
+        if (Plugin.Instance.Network.Online)
+        {
+            // The static mode survives from whatever this machine played last (e.g. Eternal Trials) and would make
+            // it run a different kind of match than the host.
+            LocalGamestate.SelectedGameMode = LocalGamestate.GameMode.Classic;
+        }
+
         Plugin.Log.LogInfo($"Transitioning '{scene}'");
         foreach (var data in Plugin.Instance.PlayerManager.GetAllPlayerData())
         {

@@ -238,6 +238,7 @@ public class LoadoutWatcher : MonoBehaviour
         var info = LevelInteractor.lastActiveLevelInfo;
         if (info != null)
         {
+            PacketHandler.SendHostMatchSave(info.sceneName);
             network.Send(new LoadoutOpenPacket { Scene = info.sceneName });
         }
     }
@@ -302,7 +303,7 @@ public class LoadoutWatcher : MonoBehaviour
         var parts = new List<string>();
         foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
         {
-            var name = SteamFriends.GetFriendPersonaName(player.SteamID);
+            var name = Network.Network.NameOf(player.SteamID);
             LoadoutState.WeaponPicks.TryGetValue(player.Id, out var pick);
             var weaponName = "—";
             if (pick != Equipment.Invalid)

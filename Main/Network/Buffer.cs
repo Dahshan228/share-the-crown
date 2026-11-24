@@ -30,7 +30,14 @@ public class Buffer
             return;
         }
 
-        Array.Resize(ref Data, Data.Length * 2);
+        // Grow until the write fits: doubling once is not enough for a single large write (e.g. a saved run).
+        var size = Math.Max(Data.Length, 16);
+        while (WriteHead + extra > size)
+        {
+            size *= 2;
+        }
+
+        Array.Resize(ref Data, size);
     }
 
     public bool CanRead(int size)

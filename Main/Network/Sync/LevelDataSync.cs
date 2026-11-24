@@ -144,6 +144,7 @@ public class LevelDataSync : BaseSync
             return;
         }
         
+        PacketHandler.SendHostMatchSave(packet.To);
         _activeRequest = new LevelRequest
         {
             To = packet.To,

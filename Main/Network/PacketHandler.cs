@@ -63,6 +63,8 @@ public enum PacketId
     LoadoutClose,
     LoadoutStateRequest,
     HostUnlocks,
+    HostProgress,
+    HostMatchSave,
 }
 
 public static class PacketHandler
@@ -81,6 +83,8 @@ public static class PacketHandler
         { LoadoutWeaponPacket.PacketID, HandleLoadoutWeapon },
         { LoadoutClosePacket.PacketID, HandleLoadoutClose },
         { LoadoutStateRequestPacket.PacketID, HandleLoadoutStateRequest },
+        { HostProgressPacket.PacketID, HandleHostProgress },
+        { HostMatchSavePacket.PacketID, HandleHostMatchSave },
         { HostUnlocksPacket.PacketID, HandleHostUnlocks },
         { DamageFeedbackPacket.PacketID, HandleDamageFeedback },
         { DayNightPacket.PacketID, HandleDayNight },
@@ -134,7 +138,7 @@ public static class PacketHandler
         }
         
         Plugin.Log.LogInfoFiltered("PacketHandler", "Received player list");
-        var steamId = SteamUser.GetSteamID();
+        var steamId = Network.SteamId;
         Plugin.Instance.PlayerManager.LocalId = 0;
         foreach (var data in packet.Players)
         {
@@ -236,6 +240,12 @@ public static class PacketHandler
         if (!SceneTransitionManagerPatch.InLevelSelect || UIFrameManager.instance == null)
         {
             return;
+        }
+
+        if (Plugin.Instance.Network.Server)
+        {
+            // The sender opened this level with its own save loaded; correct it with the host's.
+            SendHostMatchSave(packet.Scene, sender);
         }
 
         // Find the interactors by scanning the scene rather than via LevelSelectManager.instance.
@@ -354,13 +364,20 @@ public static class PacketHandler
             return;
         }
 
+        var network = Plugin.Instance.Network;
+        var from = players.GetAllPlayers().FirstOrDefault(p => p.Id == packet.PlayerId);
+        var fromHost = from != null && network.IsServer(from.SteamID);
+        if (!fromHost)
+        {
+            // Mutators are the host's call: never let another player's picks smuggle one into the run.
+            picks.RemoveAll(Equip.IsMutator);
+        }
+
         // Perks are per-player: remember them so the host can equip everyone's at level start.
         LoadoutState.PerkPicks[packet.PlayerId] = picks;
 
         // Only the host's mutators are applied to the local loadout; a client's own perks stay untouched.
-        var network = Plugin.Instance.Network;
-        var from = players.GetAllPlayers().FirstOrDefault(p => p.Id == packet.PlayerId);
-        if (network.Server || from == null || !network.IsServer(from.SteamID))
+        if (network.Server || !fromHost)
         {
             return;
         }
@@ -439,6 +456,7 @@ public static class PacketHandler
         // the original broadcasts — replay the full popup state to just that peer.
         Plugin.Log.LogInfo("[LoadoutDiag] replaying loadout state to a late peer");
         var network = Plugin.Instance.Network;
+        SendHostMatchSave(LevelInteractor.lastActiveLevelInfo.sceneName, sender);
         network.SendSingle(new LoadoutOpenPacket { Scene = LevelInteractor.lastActiveLevelInfo.sceneName }, sender);
         network.SendSingle(BuildHostUnlocksPacket(), sender);
         var localId = Plugin.Instance.PlayerManager.LocalId;
@@ -561,10 +579,159 @@ public static class PacketHandler
             Plugin.Log.LogDebug("Victory");
             UIFrameManager.instance.CloseAllFrames();
             LocalGamestate.Instance.SetState(LocalGamestate.State.AfterMatchVictory, false, true);
+            MarkBeaten(SceneTransitionManagerPatch.CurrentScene);
         }
         catch
         {
             Plugin.Log.LogError("Could not transition to victory state.");
+        }
+    }
+
+    // A level only counts as beaten (and unlocks the next one) once the end-screen button is pressed, and only on the
+    // machine that pressed it. Mark it on every machine the moment the host declares victory.
+    private static void MarkBeaten(string scene)
+    {
+        if (!SaveSlot.Multiplayer || LevelProgressManager.instance == null)
+        {
+            return;
+        }
+
+        var data = LevelProgressManager.instance.GetLevelDataForScene(scene);
+        if (data != null)
+        {
+            data.beatenBest = true;
+        }
+    }
+
+    internal static HostProgressPacket BuildHostProgressPacket()
+    {
+        var packet = new HostProgressPacket();
+        if (LevelProgressManager.instance == null)
+        {
+            return packet;
+        }
+
+        foreach (var info in LevelProgressManager.instance.levelInfos)
+        {
+            if (info != null && info.Beaten)
+            {
+                packet.BeatenLevels.Add(info.sceneName);
+            }
+        }
+
+        return packet;
+    }
+
+    // Host side: hand the host's saved run for a level to one peer (target) or everyone (null target).
+    internal static void SendHostMatchSave(string level, SteamNetworkingIdentity? target = null)
+    {
+        var network = Plugin.Instance.Network;
+        if (!network.Server || !network.Online || string.IsNullOrEmpty(level))
+        {
+            return;
+        }
+
+        var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
+        var path = saves.GetFullSavePath(level + ".json");
+        var text = saves.Exists(path) ? saves.ReadAllText(path) : "";
+        var parts = text.Length == 0 ? 0 : (text.Length + HostMatchSavePacket.ChunkSize - 1) / HostMatchSavePacket.ChunkSize;
+        if (parts > 250)
+        {
+            Plugin.Log.LogWarning($"Saved run for '{level}' is too large to share ({text.Length} chars)");
+            return;
+        }
+
+        for (var i = 0; i < Math.Max(parts, 1); ++i)
+        {
+            var packet = new HostMatchSavePacket
+            {
+                Level = level,
+                Part = (byte)i,
+                Parts = (byte)parts,
+                Text = parts == 0 ? "" : text.Substring(i * HostMatchSavePacket.ChunkSize,
+                    Math.Min(HostMatchSavePacket.ChunkSize, text.Length - i * HostMatchSavePacket.ChunkSize))
+            };
+            if (target.HasValue)
+            {
+                network.SendSingle(packet, target.Value);
+            }
+            else
+            {
+                network.Send(packet);
+            }
+        }
+    }
+
+    private static readonly Dictionary<string, string[]> IncomingMatchSave = new();
+
+    private static void HandleHostMatchSave(SteamNetworkingIdentity sender, BasePacket ipacket)
+    {
+        var network = Plugin.Instance.Network;
+        if (network.Server || !network.IsServer(sender.GetSteamID()) || !SaveSlot.Multiplayer ||
+            !SceneTransitionManagerPatch.InLevelSelect)
+        {
+            return;
+        }
+
+        var packet = (HostMatchSavePacket)ipacket;
+        var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
+        if (packet.Parts == 0)
+        {
+            // The host has no run for this level, so neither may we: force a fresh start.
+            MatchSaveLoadHandler.OverwriteCurrentSave = true;
+            Plugin.Log.LogInfo($"[HostAuthority] host has no saved run for '{packet.Level}', starting fresh");
+            return;
+        }
+
+        if (!IncomingMatchSave.TryGetValue(packet.Level, out var parts) || parts.Length != packet.Parts)
+        {
+            parts = new string[packet.Parts];
+            IncomingMatchSave[packet.Level] = parts;
+        }
+
+        if (packet.Part < parts.Length)
+        {
+            parts[packet.Part] = packet.Text;
+        }
+
+        if (parts.Any(part => part == null))
+        {
+            return;
+        }
+
+        IncomingMatchSave.Remove(packet.Level);
+        saves.WriteAllText(saves.GetFullSavePath(packet.Level + ".json"), string.Concat(parts));
+        MatchSaveLoadHandler.OverwriteCurrentSave = false;
+        MatchSaveLoadHandler.TryLoadRun(packet.Level);
+        Plugin.Log.LogInfo($"[HostAuthority] using the host's saved run for '{packet.Level}'");
+
+        // The popup may already be showing the old save's Continue button: redraw it.
+        if (LoadoutFrames.PopupOpen)
+        {
+            foreach (var helper in UnityEngine.Object.FindObjectsOfType<LevelSelectUIFrameHelper>(false))
+            {
+                helper.OnShow();
+            }
+        }
+    }
+
+    private static void HandleHostProgress(SteamNetworkingIdentity sender, BasePacket ipacket)
+    {
+        if (!Plugin.Instance.Network.IsServer(sender.GetSteamID()) || !SaveSlot.Multiplayer ||
+            LevelProgressManager.instance == null)
+        {
+            return;
+        }
+
+        // The host's progress replaces ours exactly: in someone else's game the host is the only source of truth.
+        var beaten = ((HostProgressPacket)ipacket).BeatenLevels;
+        foreach (var info in LevelProgressManager.instance.levelInfos)
+        {
+            var data = info != null ? LevelProgressManager.instance.GetLevelDataForScene(info.sceneName) : null;
+            if (data != null)
+            {
+                data.beatenBest = beaten.Contains(info.sceneName);
+            }
         }
     }
 

@@ -112,4 +112,24 @@ public static class SaveSlot
             }
         }
     }
+
+    // In someone else's game everything lives on the host: a joined player's progress and perk XP are a mirror of the
+    // host's, never saved on their side. Per-level match saves still write so "retry day" keeps working.
+    [HarmonyPatch]
+    private static class JoinedPlayerKeepsNoProgress
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllLines));
+            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllLinesSafe));
+            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllText));
+        }
+
+        private static bool Prefix(string path)
+        {
+            var network = Plugin.Instance?.Network;
+            var joined = Multiplayer && network != null && network.Online && !network.Server;
+            return !(joined && path != null && path.Contains("ThroneSave"));
+        }
+    }
 }
