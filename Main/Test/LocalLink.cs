@@ -282,9 +282,19 @@ public static class LocalLink
     }
 
     // Test instances must never touch the player's saves: the game's cloud-save push is a no-op while testing.
-    [HarmonyPatch(typeof(VFS), "Push")]
+    [HarmonyPatch]
     private static class NoSaves
     {
+        private static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            var vfs = AccessTools.TypeByName("Thronefall.SaveServices.VFS");
+            var push = vfs != null ? AccessTools.Method(vfs, "Push") : null;
+            if (push != null)
+            {
+                yield return push;
+            }
+        }
+
         private static bool Prefix()
         {
             return !Enabled;

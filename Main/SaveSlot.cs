@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,13 +10,15 @@ using Thronefall.SaveServices;
 namespace ThronefallMP;
 
 // Multiplayer keeps its own saves. Every game save (progress, perk XP, per-level "continue" runs, Eternal Trials)
-// goes through ISaveServices.GetFullSavePath, so while in a lobby each file gets an "MP_" twin in the same Xbox
-// cloud-save container. Settings and key bindings stay shared.
+// goes through ISaveServices.GetFullSavePath, so while in a lobby each file gets an "MP_" twin — either in the
+// Xbox VFS cloud-save container or in the Steam/local save folder. Settings and key bindings stay shared.
 public static class SaveSlot
 {
     private const string Prefix = "MP_";
     private static readonly HashSet<string> SharedFiles = new() { "ControlsConfig_v2.json" };
     private static readonly MethodInfo LoadGame = AccessTools.Method(typeof(SaveLoadManager), "LoadGame");
+    private static readonly Type VfsType = AccessTools.TypeByName("Thronefall.SaveServices.VFS");
+    private static readonly MethodInfo VfsHasInitialData = VfsType != null ? AccessTools.Method(VfsType, "HasInitialData") : null;
 
     public static bool Multiplayer { get; private set; }
 
@@ -47,34 +50,97 @@ public static class SaveSlot
         Plugin.Log.LogInfo($"Using {(multiplayer ? "multiplayer" : "single player")} saves");
     }
 
-    // Drop-a-file reset: if the reset-mp-save.flag file exists in the BepInEx folder, copy every MP_ entry to a plain-file backup, delete
-    // them from the cloud-save blob, and let the game's own VFS push write it out. The solo saves are never touched.
+    private static bool TryGetVfsFiles(out Traverse vfs, out Dictionary<string, byte[]> files)
+    {
+        vfs = null;
+        files = null;
+        if (VfsType == null || VfsHasInitialData == null)
+        {
+            return false;
+        }
+
+        var services = SaveServicesLocator.Instance;
+        if (services == null || services.GetType().Name != "XboxSaveServices")
+        {
+            return false;
+        }
+
+        if (!(bool)VfsHasInitialData.Invoke(null, null))
+        {
+            return false;
+        }
+
+        vfs = Traverse.Create(VfsType);
+        files = vfs.Field<Dictionary<string, byte[]>>("sVFSData").Value;
+        return files != null;
+    }
+
+    private static string TryGetFileSaveDirectory()
+    {
+        var services = SaveServicesLocator.Instance;
+        if (services == null || !services.Initialized || services.GetType().Name == "XboxSaveServices")
+        {
+            return null;
+        }
+
+        var full = services.GetFullSavePath("ThroneSave.sav");
+        return string.IsNullOrEmpty(full) ? null : Path.GetDirectoryName(full);
+    }
+
+    // Drop-a-file reset: if the reset-mp-save.flag file exists in the BepInEx folder, copy every MP_ entry to a
+    // plain-file backup, delete them from VFS or disk, and leave solo saves untouched.
     // Runs only while on the solo slot, so the live in-memory multiplayer state is never half-reset.
     public static void ResetIfRequested()
     {
         var flag = Path.Combine(Paths.BepInExRootPath, "reset-mp-save.flag");
-        if (Multiplayer || !File.Exists(flag) || !VFS.HasInitialData())
+        if (Multiplayer || !File.Exists(flag))
         {
             return;
         }
 
-        var vfs = Traverse.Create(typeof(VFS));
-        var files = vfs.Field<Dictionary<string, byte[]>>("sVFSData").Value;
-        var mp = files.Where(f => f.Key.StartsWith(Prefix)).ToList();
-        var dir = Path.Combine(Paths.BepInExRootPath, $"mp-save-backup-{System.DateTime.Now:yyyyMMdd-HHmmss}");
-        Directory.CreateDirectory(dir);
-        foreach (var file in mp)
+        if (TryGetVfsFiles(out var vfs, out var vfsFiles))
         {
-            File.WriteAllBytes(Path.Combine(dir, string.Join("_", file.Key.Split(Path.GetInvalidFileNameChars()))), file.Value);
-            files.Remove(file.Key);
+            var mpKeys = vfsFiles.Keys.Where(k => k.StartsWith(Prefix, StringComparison.Ordinal)).ToList();
+            if (mpKeys.Count > 0)
+            {
+                var backup = Path.Combine(Paths.BepInExRootPath, $"mp-save-backup-{DateTime.Now:yyyyMMdd-HHmmss}");
+                Directory.CreateDirectory(backup);
+                foreach (var key in mpKeys)
+                {
+                    File.WriteAllBytes(Path.Combine(backup, key), vfsFiles[key]);
+                    vfsFiles.Remove(key);
+                }
+
+                vfs.Field<bool>("sbDirty").Value = true;
+            }
+
+            File.Delete(flag);
+            Plugin.Log.LogInfo($"Reset multiplayer save slot ({mpKeys.Count} files removed from Xbox VFS).");
+            return;
         }
 
-        vfs.Field<bool>("sbDirty").Value = true;
+        var saveDir = TryGetFileSaveDirectory();
+        if (string.IsNullOrEmpty(saveDir) || !Directory.Exists(saveDir))
+        {
+            return;
+        }
+
+        var diskMpFiles = Directory.GetFiles(saveDir, $"{Prefix}*");
+        if (diskMpFiles.Length > 0)
+        {
+            var backup = Path.Combine(Paths.BepInExRootPath, $"mp-save-backup-{DateTime.Now:yyyyMMdd-HHmmss}");
+            Directory.CreateDirectory(backup);
+            foreach (var path in diskMpFiles)
+            {
+                File.Copy(path, Path.Combine(backup, Path.GetFileName(path)), overwrite: true);
+                File.Delete(path);
+            }
+        }
+
         File.Delete(flag);
-        Plugin.Log.LogInfo($"Reset multiplayer save: removed {mp.Count} MP_ entries (backup in {dir}), solo saves untouched");
+        Plugin.Log.LogInfo($"Reset multiplayer save slot ({diskMpFiles.Length} files removed from {saveDir}).");
     }
 
-    // One-time plain-file copy of the existing saves before the first multiplayer session ever touches them.
     private static void BackupOnce()
     {
         var dir = Path.Combine(Paths.BepInExRootPath, "save-backup");
@@ -83,53 +149,133 @@ public static class SaveSlot
             return;
         }
 
-        try
+        if (TryGetVfsFiles(out _, out var files))
         {
-            var files = Traverse.Create(typeof(VFS)).Field<Dictionary<string, byte[]>>("sVFSData").Value;
             Directory.CreateDirectory(dir);
-            foreach (var file in files)
+            foreach (var pair in files)
             {
-                var name = string.Join("_", file.Key.Split(Path.GetInvalidFileNameChars()));
-                File.WriteAllBytes(Path.Combine(dir, name), file.Value);
+                if (pair.Key.StartsWith(Prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                File.WriteAllBytes(Path.Combine(dir, Path.GetFileName(pair.Key)), pair.Value);
             }
 
-            Plugin.Log.LogInfo($"Backed up {files.Count} save files to {dir}");
+            Plugin.Log.LogInfo($"Backed up {files.Count} VFS files to {dir}");
+            return;
         }
-        catch (System.Exception e)
+
+        var saveDir = TryGetFileSaveDirectory();
+        if (string.IsNullOrEmpty(saveDir) || !Directory.Exists(saveDir))
         {
-            Plugin.Log.LogWarning($"Save backup failed: {e.Message}");
+            return;
+        }
+
+        Directory.CreateDirectory(dir);
+        var copied = 0;
+        foreach (var path in Directory.GetFiles(saveDir))
+        {
+            var name = Path.GetFileName(path);
+            if (name.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!name.EndsWith(".sav", StringComparison.OrdinalIgnoreCase) &&
+                !name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            File.Copy(path, Path.Combine(dir, name), overwrite: true);
+            copied++;
+        }
+
+        Plugin.Log.LogInfo($"Backed up {copied} save files to {dir}");
+    }
+
+    private static IEnumerable<Type> SaveServiceImplementations()
+    {
+        foreach (var type in typeof(ISaveServices).Assembly.GetTypes())
+        {
+            if (!type.IsInterface && !type.IsAbstract && typeof(ISaveServices).IsAssignableFrom(type))
+            {
+                yield return type;
+            }
         }
     }
 
-    [HarmonyPatch(typeof(XboxSaveServices), nameof(XboxSaveServices.GetFullSavePath))]
+    // Redirect all concrete ISaveServices implementations (XboxSaveServices and Steam's file save service)
+    // to MP_-prefixed save files while preserving any directory prefix returned on Steam.
+    [HarmonyPatch]
     private static class SeparatePaths
     {
-        private static void Postfix(string filename, ref string __result)
+        private static IEnumerable<MethodBase> TargetMethods()
         {
-            if (Multiplayer && !SharedFiles.Contains(filename))
+            var seen = new HashSet<MethodBase>();
+            foreach (var type in SaveServiceImplementations())
             {
-                __result = Prefix + __result;
+                var method = AccessTools.Method(type, nameof(ISaveServices.GetFullSavePath), new[] { typeof(string) });
+                if (method != null && seen.Add(method))
+                {
+                    yield return method;
+                }
             }
+        }
+
+        private static void Postfix(string __0, ref string __result)
+        {
+            if (!Multiplayer || SharedFiles.Contains(__0) || string.IsNullOrEmpty(__result))
+            {
+                return;
+            }
+
+            var dir = Path.GetDirectoryName(__result);
+            var name = Path.GetFileName(__result);
+            if (string.IsNullOrEmpty(name) || name.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            __result = string.IsNullOrEmpty(dir) ? Prefix + name : Path.Combine(dir, Prefix + name);
         }
     }
 
-    // In someone else's game everything lives on the host: a joined player's progress and perk XP are a mirror of the
-    // host's, never saved on their side. Per-level match saves still write so "retry day" keeps working.
+    // Clients borrow the host's progress and unlocks while joined, so never write ThroneSave from a client.
     [HarmonyPatch]
     private static class JoinedPlayerKeepsNoProgress
     {
         private static IEnumerable<MethodBase> TargetMethods()
         {
-            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllLines));
-            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllLinesSafe));
-            yield return AccessTools.Method(typeof(XboxSaveServices), nameof(XboxSaveServices.WriteAllText));
+            var seen = new HashSet<MethodBase>();
+            foreach (var type in SaveServiceImplementations())
+            {
+                foreach (var name in new[]
+                         {
+                             nameof(ISaveServices.WriteAllLines),
+                             nameof(ISaveServices.WriteAllLinesSafe),
+                             nameof(ISaveServices.WriteAllText),
+                         })
+                {
+                    var method = AccessTools.Method(type, name);
+                    if (method != null && seen.Add(method))
+                    {
+                        yield return method;
+                    }
+                }
+            }
         }
 
-        private static bool Prefix(string path)
+        private static bool Prefix(string __0)
         {
-            var network = Plugin.Instance?.Network;
-            var joined = Multiplayer && network != null && network.Online && !network.Server;
-            return !(joined && path != null && path.Contains("ThroneSave"));
+            if (Plugin.Instance == null || Plugin.Instance.Network.Authority)
+            {
+                return true;
+            }
+
+            var file = string.IsNullOrEmpty(__0) ? string.Empty : Path.GetFileName(__0);
+            return !file.Contains("ThroneSave");
         }
     }
 }

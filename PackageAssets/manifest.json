@@ -2,6 +2,8 @@
     "name": "ShareTheCrown",
     "version_number": "{VERSION}",
     "website_url": "https://github.com/Dahshan228/share-the-crown",
-    "description": "Online co-op for Thronefall on PC Game Pass (Xbox App): Spacewar P2P, per-player weapons & perks, host-only mutators, and co-op sync fixes.",
-    "dependencies": []
+    "description": "Crossplay online co-op for Thronefall on Steam and PC Game Pass (Xbox App): Spacewar P2P, per-player weapons & perks, host-only mutators, and co-op sync fixes.",
+    "dependencies": [
+        "BepInEx-BepInExPack_Thronefall-5.4.2100"
+    ]
 }

@@ -1,13 +1,14 @@
-# AGENTS.md — Share the Crown (Thronefall Multiplayer — Game Pass)
+# AGENTS.md — Share the Crown (Thronefall Multiplayer — Crossplay)
 
-PC Game Pass / Xbox App co-op port of [Bwarhness/thronefall_multiplayer](https://github.com/Bwarhness/thronefall_multiplayer) (**ThronefallMultiplayerContinued**), forked from **BadWolf**'s `MunWolf/thronefall_multiplayer`. GitHub repo: `Dahshan228/share-the-crown` (`origin`); upstream Steam fork is `upstream`. All work goes on `main`.
+Crossplay (Steam & PC Game Pass / Xbox App) co-op continuation/port of [Bwarhness/thronefall_multiplayer](https://github.com/Bwarhness/thronefall_multiplayer) (**ThronefallMultiplayerContinued**), forked from **BadWolf**'s `MunWolf/thronefall_multiplayer`. GitHub repo: `Dahshan228/share-the-crown` (`origin`); upstream Steam fork is `upstream`. All work goes on `main`.
 
 ## Architecture (the 60-second version)
 
 - **Host-authoritative co-op**: the host runs the real simulation (enemy spawns, gold, difficulty, victory/defeat, progress, unlocks, and match saves); clients predict locally and receive corrections. Shared gold lives in `GlobalData.Internal.Balance` (`Main/GlobalData.cs`), mirrored onto vanilla `PlayerInteraction.balance` by patches.
-- **Game Pass adaptation**:
-  - `Main/SteamBootstrap.cs` initializes Steamworks via Valve's Spacewar (`AppID 480`) since the Game Pass build ships `steam_api64.dll` without an active Steamworks client; `lib/com.rlabrecque.steamworks.net.dll` is bundled alongside the plugin.
-  - `Main/SaveSlot.cs` isolates multiplayer saves into `MP_`-prefixed entries via Harmony patches on `XboxSaveServices` + `VFS`, leaving settings/keybinds shared.
+- **Steam <-> Game Pass crossplay**:
+  - `Main/SteamBootstrap.cs` initializes Steamworks on Spacewar (`AppID 480`) by default (`[Network] UseSpacewarForCrossplay = true`) so Steam (`Thronefall.exe`) and PC Game Pass (`thronefall.exe`) share one matchmaking pool (`thronefall_mp_crossplay_<version>`). On Steam it patches `SteamAPI.RestartAppIfNecessary` so Steam does not relaunch back to `2239150`, and cleans up any temporary `steam_appid.txt` it created so unmodded Steam launches stay untouched. `lib/com.rlabrecque.steamworks.net.dll` is shipped in the plugin folder for Game Pass (Steam uses `Managed/` first).
+  - `Main/Patches/GameServicesPatch.cs` suppresses `IGameServices.UploadHighscore` (and legacy `SteamManager.UploadHighscore`) in multiplayer or when Steam runs on Spacewar (`480`).
+  - `Main/SaveSlot.cs` dynamically patches every concrete `ISaveServices` implementation (both `XboxSaveServices`/VFS on Game Pass and Steam's local save service in `%USERPROFILE%\AppData\LocalLow\Grizzly Games\Thronefall`), prefixing save filenames with `MP_` while preserving directory prefixes and leaving settings/keybinds shared.
 - **Packets**: `Main/Network/Packets/**`. Register every packet in `PacketHandler.Handlers` and `Network.PacketTypes`. The `PacketId` enum order IS the wire format — **append new values at the END only**. Bump `<Version>` in `Main/ThronefallMP.csproj` whenever wire formats or gameplay sync change.
 - **Patching**: MonoMod HookGen `On.Type.Method += ...` where available, HarmonyLib `[HarmonyPatch]` attribute classes otherwise (auto-applied via `Harmony.CreateAndPatchAll` in `Plugin.Awake`). Do not assume `On.*` exists at runtime without checking `lib/MMHOOK_Assembly-CSharp.dll` (known absent: `On.Spawn`, `On.ManualAttack`, `On.LocalMatchSaveLoad`, `On.MatchSave`, `On.EndscreenRetryHelper`, `On.ScoreManager`, `On.TransitionToSelectedLevelHelper`, `On.LevelSelectUIFrameHelper`).
 - **Dead vanilla APIs**: `LevelSelectManager.openedLevel` (`PreLevelMenuIsOpen`) and `LevelSelectManager.PlayButtonPressed` are dead; pre-level popup detection lives in `Main/UI/LoadoutFrames.cs`.
@@ -23,7 +24,7 @@ PC Game Pass / Xbox App co-op port of [Bwarhness/thronefall_multiplayer](https:/
   ```powershell
   powershell -NoProfile -File tools\run-two.ps1
   ```
-  Deploy the Release DLL to `C:\XboxGames\Thronefall\Content\BepInEx\plugins\ThronefallMultiplayer\com.badwolf.thronefall_mp.dll` first (game must be closed). Temporarily removes `single-instance=` in `boot.config` inside `try/finally` and launches host + client via `Invoke-CommandInDesktopPackage`, writing results to `BepInEx\tfmp-test-results-{host,client}.log`. Pass `-Scenario fake` for the host+`FakeClient` suite.
+  Deploy the Release DLL to `C:\XboxGames\Thronefall\Content\BepInEx\plugins\ThronefallMultiplayer\com.badwolf.thronefall_mp.dll` first (game must be closed). Temporarily removes `single-instance=` in `boot.config` inside `try/finally` and launches host + client via `Invoke-CommandInDesktopPackage`, writing results to `BepInEx\tfmp-test-results-{host,client}.log`. Pass `-Scenario fake` for the host+`FakeClient` suite. Note: live Steam execution is not covered locally unless a Steam install is present.
 - **Packaging**:
   - Thunderstore build/validation: `tcli build` (configured by `thunderstore.toml`, outputs to gitignored `Packages\`).
   - Keep `<AssemblyName>com.badwolf.thronefall_mp</AssemblyName>` and `PluginInfo.PLUGIN_GUID` (`com.badwolf.thronefall_mp`) unchanged.

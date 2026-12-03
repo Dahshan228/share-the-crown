@@ -17,12 +17,15 @@ using UnityEngine.SceneManagement;
 namespace ThronefallMP
 {
     [BepInPlugin(PluginInfo.PLUGIN_GUID, "Thronefall Multiplayer", PluginInfo.PLUGIN_VERSION)]
+    [BepInProcess("Thronefall.exe")]
     [BepInProcess("thronefall.exe")]
     public class Plugin : BaseUnityPlugin
     {
-        // "xbox" keeps this port's lobbies apart from everything else on the shared Spacewar app id; bump
-        // Version on any wire/gameplay change so mismatched builds can't see or join each other.
-        public const string VersionString = $"thronefall_mp_xbox_{PluginInfo.PLUGIN_VERSION}";
+        // "crossplay" runs both Steam and PC Game Pass on AppID 480 (Spacewar) so all PC players see the same
+        // lobbies; Steam-only (UseSpacewarForCrossplay=false) uses a separate tag under native Steam AppID 2239150.
+        public static string VersionString => SteamBootstrap.IsSpacewarActive
+            ? $"thronefall_mp_crossplay_{PluginInfo.PLUGIN_VERSION}"
+            : $"thronefall_mp_steam_{PluginInfo.PLUGIN_VERSION}";
         public static readonly System.Random Random = new();
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
@@ -46,6 +49,11 @@ namespace ThronefallMP
         {
             var enableNetworkSimulation = Config.Bind(
                 "Network", "EnableSimulation", false, "Enable simulation of a bad network for debugging");
+            var useSpacewarForCrossplay = Config.Bind(
+                "Network",
+                "UseSpacewarForCrossplay",
+                true,
+                "Use Steam AppID 480 (Spacewar) so Steam and PC Game Pass players can play together. Set to false on Steam only for native AppID 2239150 Steam-only lobbies (breaks Game Pass crossplay; requires restart).");
             
             Instance = this;
             TextureRepository = new TextureRepository();
@@ -64,14 +72,39 @@ namespace ThronefallMP
                 gameObject.AddComponent<Test.TestDriver>();
             }
 
-            SteamBootstrap.Init(gameObject);
-            if (SteamBootstrap.Initialized)
+            void ConfigureSteamNetworking()
             {
+                if (!SteamBootstrap.Initialized)
+                {
+                    return;
+                }
+
                 SetSteamNetworkConfigValues();
                 if (enableNetworkSimulation.Value)
                 {
                     SetSteamNetworkSimulationValues();
                 }
+            }
+
+            SteamBootstrap.Init(gameObject, useSpacewarForCrossplay.Value);
+            if (SteamBootstrap.Initialized)
+            {
+                ConfigureSteamNetworking();
+            }
+            else if (!SteamBootstrap.IsSpacewarActive)
+            {
+                void OnSceneForNativeSteam(Scene scene, LoadSceneMode mode)
+                {
+                    if (!SteamBootstrap.Initialized)
+                    {
+                        return;
+                    }
+
+                    SceneManager.sceneLoaded -= OnSceneForNativeSteam;
+                    ConfigureSteamNetworking();
+                }
+
+                SceneManager.sceneLoaded += OnSceneForNativeSteam;
             }
             
             Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly());

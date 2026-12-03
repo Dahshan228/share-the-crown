@@ -58,9 +58,13 @@ public static class UIManager
         containerTransform.offsetMax = new Vector2(0, 0);
         
         TitleScreen = GameObject.Find("UI Canvas/Title Frame").gameObject;
-        // Craaghelm-era title screen: menus moved under per-page roots (Menu_0 = base game, Menu_1 = DLC).
-        var play = TitleScreen.transform.Find("Menu Root/Menu_0_Thronefall/Menu/Play").GetComponent<ThronefallUIElement>();
-        var settings = TitleScreen.transform.Find("Menu Root/Menu_0_Thronefall/Menu/Settings").GetComponent<ThronefallUIElement>();
+        // Craaghelm-era title screen moved menus under per-page roots; keep pre-Craaghelm fallback too.
+        var playTransform = TitleScreen.transform.Find("Menu Root/Menu_0_Thronefall/Menu/Play")
+            ?? TitleScreen.transform.Find("Menu Items/Play");
+        var settingsTransform = TitleScreen.transform.Find("Menu Root/Menu_0_Thronefall/Menu/Settings")
+            ?? TitleScreen.transform.Find("Menu Items/Settings");
+        var play = playTransform.GetComponent<ThronefallUIElement>();
+        var settings = settingsTransform.GetComponent<ThronefallUIElement>();
         DefaultFont = settings.GetComponent<TextMeshProUGUI>().font;
 
         LobbyListPanel = BaseUI.Create<LobbyListPanel>(_canvas, _container);
@@ -119,7 +123,7 @@ public static class UIManager
         versionText.alignment = TextAlignmentOptions.BottomRight;
         versionText.color = new Color(1f, 1f, 1f, 0.5f);
         versionText.raycastTarget = false;
-        versionText.text = $"Multiplayer v{PluginInfo.PLUGIN_VERSION}";
+        versionText.text = $"Share the Crown v{PluginInfo.PLUGIN_VERSION} ({(SteamBootstrap.IsSpacewarActive ? "Crossplay" : "Steam")})";
 
         _initialized = true;
     }

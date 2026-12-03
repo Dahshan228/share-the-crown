@@ -1,5 +1,15 @@
 # Changelog
 
+### 1.4.0 — Share the Crown (Steam + PC Game Pass Crossplay)
+* **Steam <-> PC Game Pass crossplay (`SteamBootstrap`, `Plugin`):** Runs both Steam and PC Game Pass players under Steamworks Spacewar (`AppID 480`) and unified lobby version `thronefall_mp_crossplay_1.4.0` by default, with `[BepInProcess]` supporting both `Thronefall.exe` and `thronefall.exe`.
+* **Steam startup & restart protection (`SteamBootstrap`):** Guards `SteamAPI.RestartAppIfNecessary` cleanly so Steam installs do not relaunch back to native AppID `2239150`, cleans up temporary `steam_appid.txt` files created by the bootstrapper so unmodded vanilla Steam launches stay untouched, and adds a `[Network] UseSpacewarForCrossplay` config toggle (enabled by default).
+* **Cross-platform save isolation (`SaveSlot`, `LocalLink`):** Discovers concrete `ISaveServices` implementations at runtime instead of hardcoding `XboxSaveServices`, preserves directory prefixes returned by Steam's filesystem save paths when applying `MP_` prefixes, and implements file-based backup/reset alongside Xbox `VFS`.
+* **Cross-platform leaderboard guard (`GameServicesPatch`):** Suppresses `IGameServices.UploadHighscore` (and legacy `SteamManager.UploadHighscore`) while in multiplayer or when running Steam under Spacewar `AppID 480`.
+* **Menu UI badge & fallback (`UIManager`):** Shows `Share the Crown v1.4.0 (Crossplay)` / `(Steam)` on the title screen and keeps pre-Craaghelm menu lookup fallbacks.
+
+### 1.3.1 — Share the Crown (PC Game Pass)
+* **Thunderstore packaging fix:** Removed bundled `BepInExPack` / executable files from the Thunderstore zip and declared `BepInEx-BepInExPack_Thronefall-5.4.2100` as a dependency, shipping only `plugins/ThronefallMultiplayer/` (`com.badwolf.thronefall_mp.dll` and `com.rlabrecque.steamworks.net.dll`). Updated version stamp to `1.3.1` (`thronefall_mp_xbox_1.3.1`).
+
 ### 1.3.0 — Share the Crown (PC Game Pass)
 * **Thronefall 1.0.7.0 / Unity 6 Game Pass port:** Bundled BepInEx 5 + `LighterPatcher` + `com.rlabrecque.steamworks.net` + `install.bat`, initialized Steamworks via Spacewar (`AppID 480`), and isolated Game Pass multiplayer lobbies under `thronefall_mp_xbox_1.3.0`.
 * **Multiplayer save slot isolation (`SaveSlot`):** Prefixes multiplayer progress, perk XP, and per-level runs (`MP_`) inside the Xbox save container while keeping controls/settings shared, creating a one-time backup in `BepInEx\save-backup`, and supporting reset via `BepInEx\reset-mp-save.flag`.
