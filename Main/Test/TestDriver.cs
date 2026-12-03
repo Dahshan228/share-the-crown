@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using BepInEx;
 using HarmonyLib;
+using ThronefallMP.Components;
 using ThronefallMP.Network;
 using ThronefallMP.Network.Packets.Game;
 using ThronefallMP.Patches;
@@ -175,9 +176,9 @@ public partial class TestDriver : MonoBehaviour
         Check("two players in the session", PlayerCount == 2, $"players={PlayerCount}");
         Check("saves are in the multiplayer slot", SaveSlot.Multiplayer);
 
-        // Cycle 1: client opens and starts, host presses back to map after victory.
+        // Cycle 1: client opens and starts, client builds a linked multi-segment wall, host presses back.
         yield return Cycle(1, opener: false, backPresser: true, defeat: false,
-            hostPerk: Equipment.HeavyArmor, clientPerk: Equipment.ArcherySkills);
+            hostPerk: Equipment.HeavyArmor, clientPerk: Equipment.ArcherySkills, testLinkedWall: true);
         // Cycle 2: host opens and starts, client presses back to map after victory.
         yield return Cycle(2, opener: true, backPresser: false, defeat: false,
             hostPerk: Equipment.ArcherySkills, clientPerk: Equipment.HeavyArmor);
@@ -195,7 +196,7 @@ public partial class TestDriver : MonoBehaviour
 
     // opener: true = host opens the loadout and starts the level; false = client does.
     private IEnumerator Cycle(int n, bool opener, bool backPresser, bool defeat, Equipment hostPerk, Equipment clientPerk,
-        bool retryDawn = false)
+        bool retryDawn = false, bool testLinkedWall = false)
     {
         var tag = $"[cycle {n}]";
         var iOpen = opener == Host;
@@ -281,6 +282,11 @@ public partial class TestDriver : MonoBehaviour
         Check($"{tag} pawn never knocked out at level start", !deadSeen);
         Check($"{tag} no 'you died' banner while alive", !bannerSeen);
 
+        if (testLinkedWall)
+        {
+            yield return ClientLinkedWallCheck(tag);
+        }
+
         if (retryDawn)
         {
             yield return Wait(2f);
@@ -362,5 +368,90 @@ public partial class TestDriver : MonoBehaviour
         Check($"{tag} no UI frame stuck after back to map", UIFrameManager.instance.ActiveFrame == null,
             UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
         Check($"{tag} still connected with both players", Net.Online && AllPawnsPresent);
+    }
+
+    private IEnumerator ClientLinkedWallCheck(string tag)
+    {
+        if (Host)
+        {
+            GlobalData.Balance = 100;
+            yield return Wait(1.5f);
+            var castle = FindObjectsOfType<BuildSlot>(true)
+                .FirstOrDefault(s => s.ActivatorBuilding == null && s.CanBeUpgraded);
+            for (var i = 0; i < 3 && castle != null && !FindObjectsOfType<BuildSlot>(true).Any(IsUpgradableLinkedWall); ++i)
+            {
+                if (castle.CanBeUpgraded)
+                {
+                    castle.TryToBuildOrUpgradeAndPay(
+                        Plugin.Instance.PlayerManager.LocalPlayer.Object.GetComponent<PlayerInteraction>(), false);
+                    yield return Wait(1f);
+                }
+            }
+        }
+        else
+        {
+            yield return Until($"{tag} client synced test gold", () => GlobalData.Balance >= 50, 15f);
+        }
+
+        BuildSlot wall = null;
+        yield return Until($"{tag} linked wall unlocked on map", () =>
+        {
+            wall = FindObjectsOfType<BuildSlot>(true)
+                .Where(IsUpgradableLinkedWall)
+                .OrderBy(s =>
+                {
+                    var id = s.GetComponent<Identifier>();
+                    return id != null ? id.Id : ushort.MaxValue;
+                })
+                .FirstOrDefault();
+            return wall != null;
+        }, 25f);
+
+        if (wall == null)
+        {
+            yield break;
+        }
+
+        var children = wall.BuiltSlotsThatRelyOnThisBuilding
+            .Where(c => c != null && c.ActivatorUpgradesThis && c.ActivatorBuilding == wall)
+            .ToList();
+        var activeChild = children.First(c => c.gameObject.activeInHierarchy);
+        var cost = wall.NextUpgradeOrBuildCost;
+
+        if (Host)
+        {
+            GlobalData.Balance = cost;
+            yield return Wait(2f);
+        }
+        else
+        {
+            yield return Until($"{tag} client sees exact wall cost gold", () => GlobalData.Balance == cost, 15f);
+            yield return Wait(1.5f);
+            var interaction = Plugin.Instance.PlayerManager.LocalPlayer.Object.GetComponent<PlayerInteraction>();
+            interaction.SpendCoins(cost);
+            activeChild.TryToBuildOrUpgradeAndPay(interaction, false);
+        }
+
+        yield return Until($"{tag} linked wall built cleanly",
+            () => wall.Level >= 1 && children.All(c => c.State == BuildSlot.BuildingState.Built && c.Level >= 1), 20f);
+        yield return Wait(1.5f);
+
+        Check($"{tag} linked wall activator built", wall.State == BuildSlot.BuildingState.Built && wall.Level == 1);
+        Check($"{tag} all linked wall segments built and active",
+            children.All(c => c.State == BuildSlot.BuildingState.Built && c.Level == 1 &&
+                              c.gameObject.activeInHierarchy &&
+                              (c.BuildingParent == null || c.BuildingParent.activeInHierarchy)),
+            $"segments={children.Count}");
+        Check($"{tag} linked wall deducted exact single cost", GlobalData.Balance == 0, $"balance={GlobalData.Balance}");
+    }
+
+    private static bool IsUpgradableLinkedWall(BuildSlot slot)
+    {
+        return slot != null &&
+               slot.gameObject.activeInHierarchy &&
+               slot.Level == 0 &&
+               slot.CanBeUpgraded &&
+               slot.BuiltSlotsThatRelyOnThisBuilding.Any(
+                   c => c != null && c.gameObject.activeInHierarchy && c.ActivatorUpgradesThis && c.ActivatorBuilding == slot);
     }
 }

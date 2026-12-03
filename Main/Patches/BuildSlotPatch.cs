@@ -112,6 +112,15 @@ public static class BuildSlotPatch
         
         if (!_disableNetworkHook && choice != null)
         {
+            // Linked wall/tower segments (ActivatorUpgradesThis) fire OnUpgradeChoiceComplete in
+            // TryToBuildOrUpgradeAndPay right before the parent activatorBuilding fires its own.
+            // Only send/confirm the activator so a multi-segment wall builds atomically for one cost.
+            if (self.ActivatorUpgradesThis)
+            {
+                Traverse.Create(self).Field<BuildSlot.Upgrade>("upgradeSelected").Value = null;
+                return;
+            }
+
             var buildingId = self.GetComponent<Identifier>().Id;
             var upgradeIndex = 0;
             for (; upgradeIndex < self.upgrades.Count; ++upgradeIndex)
@@ -164,6 +173,11 @@ public static class BuildSlotPatch
     public static UpgradeInfo GetUpgradeInfo(ushort id, byte level, byte choice)
     {
         var building = Identifier.GetGameObject(IdentifierType.BuildSlot, id).GetComponent<BuildSlot>();
+        if (building.ActivatorUpgradesThis && building.ActivatorBuilding != null)
+        {
+            building = building.ActivatorBuilding;
+        }
+
         var upgrade = building.upgrades[level];
         return new UpgradeInfo()
         {
@@ -174,82 +188,149 @@ public static class BuildSlotPatch
 
     public static void HandleUpgrade(ushort playerId, ushort id, byte level, byte choice)
     {
-        var building = Identifier.GetGameObject(IdentifierType.BuildSlot, id).GetComponent<BuildSlot>();
+        var slotObj = Identifier.GetGameObject(IdentifierType.BuildSlot, id);
+        var building = slotObj != null ? slotObj.GetComponent<BuildSlot>() : null;
         if (building == null)
         {
             Plugin.Log.LogInfo($"Unable to build {id}:{level}:{choice} for {playerId}");
+            return;
         }
 
-        if (building.buildingInteractor == null)
+        // Mirror vanilla TryToBuildOrUpgradeAndPay: upgrade every dependent ActivatorUpgradesThis
+        // child first using its own upgrade level, then upgrade the activator itself.
+        var upgradedChildren = new List<BuildSlot>();
+        foreach (var child in building.BuiltSlotsThatRelyOnThisBuilding)
         {
-            Plugin.Log.LogInfo($"Building interactor for {id}:{level}:{choice} inactive");
-            building.buildingInteractor = building.GetComponentInChildren<BuildingInteractor>(true);
+            if (child == null || !child.ActivatorUpgradesThis || child.ActivatorBuilding != building)
+            {
+                continue;
+            }
+
+            var childLevel = Traverse.Create(child).Field<int>("level").Value;
+            ApplySingleUpgrade(child, childLevel, choice);
+            upgradedChildren.Add(child);
         }
-        
-        var upgrade = building.upgrades[level];
-        var branch = upgrade.upgradeBranches[choice];
-        var upgradeSelected = Traverse.Create(building).Field<BuildSlot.Upgrade>("upgradeSelected");
+
+        ApplySingleUpgrade(building, level, choice);
+
+        foreach (var child in upgradedChildren)
+        {
+            FinishFocusAfterBuild(child, playerId);
+        }
+        FinishFocusAfterBuild(building, playerId, id);
+    }
+
+    private static void ApplySingleUpgrade(BuildSlot slot, int level, byte choice)
+    {
+        if (slot.buildingInteractor == null)
+        {
+            Plugin.Log.LogInfo($"Building interactor for '{slot.name}' ({level}:{choice}) inactive");
+            slot.buildingInteractor = slot.GetComponentInChildren<BuildingInteractor>(true);
+        }
+
+        if (level < 0 || level >= slot.upgrades.Count)
+        {
+            return;
+        }
+
+        var upgrade = slot.upgrades[level];
+        if (upgrade.disableInThisMode || upgrade.upgradeBranches == null || upgrade.upgradeBranches.Count == 0)
+        {
+            return;
+        }
+
+        var branchIndex = Mathf.Clamp(choice, 0, upgrade.upgradeBranches.Count - 1);
+        var branch = upgrade.upgradeBranches[branchIndex];
+        var upgradeSelected = Traverse.Create(slot).Field<BuildSlot.Upgrade>("upgradeSelected");
         upgradeSelected.Value = upgrade;
         _disableNetworkHook = true;
-        building.buildingInteractor.MarkAsHarvested();
-        // Activator-gated / startDeactivated slots (walls, wall-towers, tiered buildings) keep their
-        // root GameObject inactive until their activator's OnUpgrade event fires — which never happens
-        // for a network-driven build on the non-builder peer. Without an active ancestor,
-        // OnUpgradeChoiceComplete's buildingParent.SetActive(true) leaves activeInHierarchy false, so the
-        // 'Main Mesh' GO stays inactive and BuildingMeshTracker.FreezeMeshWithDelay cannot StartCoroutine
-        // to bake the MeshFusionPro combined mesh — the wall/building renders invisible. Mirror vanilla
-        // BuildSlot.Activate()'s root-GO activation here.
-        if (!building.gameObject.activeSelf)
+        try
         {
-            building.gameObject.SetActive(true);
-        }
-        building.OnUpgradeChoiceComplete(branch.choiceDetails);
-        _disableNetworkHook = false;
-        upgradeSelected.Value = null;
+            if (slot.buildingInteractor != null)
+            {
+                slot.buildingInteractor.MarkAsHarvested();
+            }
 
-        // DIAGNOSTIC (walls invisible to remote peers): report the post-build state so we can tell whether the
-        // slot built logically on this peer (bpActive) but its combined wall mesh (MeshFusionPro via
-        // BuildingMeshTracker) failed to re-bake. Remove once the wall sync is fixed.
-        var diagParent = Traverse.Create(building).Field<GameObject>("buildingParent").Value;
-        var diagTracker = Traverse.Create(building).Field<BuildingMeshTracker>("buildingMeshTracker").Value;
-        var diagFuserActive = false;
-        if (diagTracker != null)
+            // Activator-gated / startDeactivated slots keep their root GameObject inactive until their
+            // activator fires; ensure activeInHierarchy is true before BuildingMeshTracker freezes the mesh.
+            if (!slot.gameObject.activeSelf)
+            {
+                slot.gameObject.SetActive(true);
+            }
+
+            slot.OnUpgradeChoiceComplete(branch.choiceDetails);
+        }
+        finally
         {
-            var fuser = Traverse.Create(diagTracker).Field<NGS.MeshFusionPro.MeshFusionSource>("meshFuser").Value;
-            diagFuserActive = fuser != null && fuser.gameObject.activeInHierarchy;
+            _disableNetworkHook = false;
+            upgradeSelected.Value = null;
         }
-        Plugin.Log.LogInfo($"[BuildDiag] built id={id} lvl={building.Level} byPlayer={playerId} local={Plugin.Instance.PlayerManager.LocalId} bpActive={(diagParent != null && diagParent.activeInHierarchy)} meshTracker={(diagTracker != null)} fuserActive={diagFuserActive}");
+    }
 
-        var focussed = Traverse.Create(building.buildingInteractor).Field<bool>("focussed");
-        if (building.buildingInteractor.IsWaitingForChoice)
+    private static void FinishFocusAfterBuild(BuildSlot slot, ushort playerId, ushort? diagId = null)
+    {
+        if (diagId.HasValue)
+        {
+            var diagParent = Traverse.Create(slot).Field<GameObject>("buildingParent").Value;
+            var diagTracker = Traverse.Create(slot).Field<BuildingMeshTracker>("buildingMeshTracker").Value;
+            var diagFuserActive = false;
+            if (diagTracker != null)
+            {
+                var fuser = Traverse.Create(diagTracker).Field<NGS.MeshFusionPro.MeshFusionSource>("meshFuser").Value;
+                diagFuserActive = fuser != null && fuser.gameObject.activeInHierarchy;
+            }
+            Plugin.Log.LogInfo($"[BuildDiag] built id={diagId.Value} lvl={slot.Level} byPlayer={playerId} local={Plugin.Instance.PlayerManager.LocalId} bpActive={(diagParent != null && diagParent.activeInHierarchy)} meshTracker={(diagTracker != null)} fuserActive={diagFuserActive}");
+        }
+
+        if (slot.buildingInteractor == null)
+        {
+            return;
+        }
+
+        slot.buildingInteractor.UpdateInteractionState();
+        var focussed = Traverse.Create(slot.buildingInteractor).Field<bool>("focussed");
+        if (slot.buildingInteractor.IsWaitingForChoice)
         {
             Plugin.Log.LogInfo("Cancel choice");
-            // We are waiting on choice when the building has already been built, cancel it.
             UIFrameManager.instance.CloseActiveFrame();
             ChoiceManager.instance.CancelChoice();
         }
-        else switch (focussed.Value)
+        else if (focussed.Value)
         {
-            case true when playerId != Plugin.Instance.PlayerManager.LocalId:
+            if (playerId != Plugin.Instance.PlayerManager.LocalId)
             {
                 Plugin.Log.LogInfo("Redo our focus");
-                //Traverse.Create(building.buildingInteractor).Field<bool>("isWaitingForChoice").Value = true;
-                //building.OnUpgradeChoiceComplete(null);
                 var player = Plugin.Instance.PlayerManager.LocalPlayer.Object.GetComponent<PlayerInteraction>();
-                building.buildingInteractor.Unfocus(player);
-                break;
+                slot.buildingInteractor.Unfocus(player);
             }
-            case true:
+            else
             {
-                Traverse.Create(building.buildingInteractor).Method("BuildComplete").GetValue();
-                break;
+                Traverse.Create(slot.buildingInteractor).Method("BuildComplete").GetValue();
             }
         }
     }
 
     public static void CancelBuild(ushort id)
     {
-        var building = Identifier.GetGameObject(IdentifierType.BuildSlot, id).GetComponent<BuildSlot>();
+        var obj = Identifier.GetGameObject(IdentifierType.BuildSlot, id);
+        var building = obj != null ? obj.GetComponent<BuildSlot>() : null;
+        if (building == null)
+        {
+            return;
+        }
+
         building.OnUpgradeChoiceComplete(null);
+        if (building.buildingInteractor != null)
+        {
+            building.buildingInteractor.UpdateInteractionState();
+        }
+
+        foreach (var child in building.BuiltSlotsThatRelyOnThisBuilding)
+        {
+            if (child != null && child.ActivatorUpgradesThis && child.ActivatorBuilding == building && child.buildingInteractor != null)
+            {
+                child.buildingInteractor.UpdateInteractionState();
+            }
+        }
     }
 }
