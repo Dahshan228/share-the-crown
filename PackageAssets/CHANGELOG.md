@@ -1,5 +1,8 @@
 # Changelog
 
+### 1.4.2 — Documentation & Detailed Mechanics Update
+* Added the full step-by-step multiplayer guide and complete perk, weapon, mutator, economy, boss, building, revive, and save-isolation breakdown to the mod description (`README.md`) and updated version metadata to `1.4.2`.
+
 ### 1.4.1 — Share the Crown Crossplay (Steam + PC Game Pass)
 * **Thunderstore listing & visibility:** Published as **`ShareTheCrownCrossplay`** (replacing the deprecated `ShareTheCrown` listing that carried a stale `1.3.0` rejection flag) so both Steam mod managers and Thunderstore browsing can find and install the mod cleanly.
 * **Multiplayer browser status & zero-warning startup (`LobbyListPanelUIConstruction`, `SteamBootstrap`, `GameServicesPatch`):** Added a live `Crossplay Active: Steam + PC Game Pass (AppID 480)` banner at the top of the multiplayer lobby browser and eliminated harmless `HarmonyX` lookup warnings on Xbox Game Pass when probing Steam-only `SteamManager` methods.
