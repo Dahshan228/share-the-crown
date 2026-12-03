@@ -20,9 +20,9 @@ namespace ThronefallMP
     [BepInProcess("thronefall.exe")]
     public class Plugin : BaseUnityPlugin
     {
-        // "xbox" keeps this port's lobbies apart from everything else on the shared Spacewar app id; bump "r" on
-        // any gameplay change so mismatched builds can't see or join each other.
-        public const string VersionString = $"thronefall_mp_xbox_r7_{PluginInfo.PLUGIN_VERSION}";
+        // "xbox" keeps this port's lobbies apart from everything else on the shared Spacewar app id; bump
+        // Version on any wire/gameplay change so mismatched builds can't see or join each other.
+        public const string VersionString = $"thronefall_mp_xbox_{PluginInfo.PLUGIN_VERSION}";
         public static readonly System.Random Random = new();
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
@@ -54,7 +54,7 @@ namespace ThronefallMP
             PlayerManager = new Network.PlayerManager();
             CheatHandler = new CheatHandler();
             Logger.LogInfo($"Plugin {PluginInfo.PLUGIN_GUID} is loaded!");
-            Logger.LogInfo($"===== Thronefall Multiplayer v{PluginInfo.PLUGIN_VERSION} =====");
+            Logger.LogInfo($"===== Share the Crown (Thronefall Multiplayer) v{PluginInfo.PLUGIN_VERSION} =====");
             Log = Logger;
             Log.LogInfo($"Little Endian: {BitConverter.IsLittleEndian}");
 

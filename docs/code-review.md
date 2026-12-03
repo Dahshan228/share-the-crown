@@ -61,3 +61,12 @@ and the place a real second-screen session is most likely to turn something up.
 
 What the joined player's screen shows: menus and banners, the mutator buttons being inert, and that player's save file
 staying unchanged. The scripted test player has no screen.
+
+---
+
+## Resolved later in Share the Crown (v1.3.0)
+
+- **Retry day (`RestartLastDay`) for mid-night / missing-save peers:** Fixed via `EndscreenRetryHelperPatch` (guards `CurrentSave == null`), `LevelDataSync` streaming the host's in-memory `CurrentSave` before `RestartLevelPacket`, and `PacketHandler.HandleHostMatchSave` preserving the local player's weapon (`Equip.SetLocalWeapon`).
+- **Linked wall builds on clients (`ActivatorUpgradesThis`):** `BuildSlotPatch` now skips dependent child segments when networking and upgrades children atomically with their activator for one single cost.
+- **Overworld loadout overwrite & popup stack teardown:** `LevelDataSync` skips perk sync while in level-select scenes, and `LoadoutFrames.CloseAllPopupFrames` clears the frame stack via `CloseAllFrames()` after locking in `ResetLoadoutOnCancel` so `LevelSelectUIFrameHelper.OnShow()` does not wipe merged perks.
+- **`GetAllPlayers()` & Player ID `0`:** `PlayerManager.GetAllPlayers()` now returns a snapshot list, and `GenerateID()` starts at `1`.

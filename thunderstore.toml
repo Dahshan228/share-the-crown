@@ -1,0 +1,38 @@
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+namespace = "Dahshan228"
+name = "ShareTheCrown"
+versionNumber = "1.3.0"
+description = "Online co-op for Thronefall on PC Game Pass (Xbox App): Spacewar P2P, per-player weapons & perks, host-only mutators, and co-op sync fixes."
+websiteUrl = "https://github.com/Dahshan228/share-the-crown"
+containsNsfwContent = false
+[package.dependencies]
+
+[build]
+icon = "./PackageAssets/icon.png"
+readme = "./PackageAssets/README.md"
+outdir = "./Packages"
+
+[[build.copy]]
+source = "./PackageAssets/CHANGELOG.md"
+target = "CHANGELOG.md"
+
+[[build.copy]]
+source = "../ThronefallMP-Xbox/install.bat"
+target = "install.bat"
+
+[[build.copy]]
+source = "../ThronefallMP-Xbox/README.txt"
+target = "README.txt"
+
+[[build.copy]]
+source = "../ThronefallMP-Xbox/Content"
+target = "Content"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = [ "thronefall" ]
+[publish.categories]
+thronefall = [ "mods" ]

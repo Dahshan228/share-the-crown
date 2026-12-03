@@ -1,61 +1,59 @@
-# Thronefall Multiplayer (community-updated fork)
+# Share the Crown — Thronefall Multiplayer (PC Game Pass)
 
-> **This is a community fork of [MunWolf/thronefall_multiplayer](https://github.com/MunWolf/thronefall_multiplayer) by Rikhardur Bjarni Einarsson (BadWolf).**
-> All credit for the mod itself goes to BadWolf. The original repository was archived in February 2024, and BadWolf
-> generously invited anyone to *"fork it, release their own version and do whatever they want with it as long as
-> they give credit."* This fork exists only to keep the mod working after a Thronefall game update broke the
-> original 1.0.5 release.
+> **PC Game Pass / Xbox App co-op port** of [Bwarhness/thronefall_multiplayer](https://github.com/Bwarhness/thronefall_multiplayer) (**ThronefallMultiplayerContinued**), originally created by **Rikhardur Bjarni Einarsson (BadWolf)** in [MunWolf/thronefall_multiplayer](https://github.com/MunWolf/thronefall_multiplayer).
+>
+> All original credit goes to **BadWolf** (who archived the upstream repo in Feb 2024 and permitted forks with credit) and **Bwarhness / BiggestBlackest** for the Steam community continuation.
 
-## What this fork fixes (v1.0.6)
+**Share the Crown** brings online co-op to the **PC Game Pass / Xbox App** release of *Thronefall* (`1.0.7.0`, Unity `6000.3.x`), including shared loadouts, per-player weapons & perks, host-only mutators, separate multiplayer cloud save isolation, and host-authoritative sync fixes.
 
-A 2024+ Thronefall update changed several `Assembly-CSharp` APIs that the mod hooks/uses, so the original 1.0.5
-build crashed on load with:
-
-```
-InvalidOperationException: Parameter #0 of hook for ... TransitionToTarget(...) doesn't match, must be CameraRig or related
-```
-
-This fork recompiles the original source against the current game and adapts every broken call site. Notable changes:
-
-- **`CameraRig.TransitionToTarget`** — gained a `float targetCameraSize` parameter, and the private `targetPosition`
-  field it relied on was removed. The reimplemented camera coroutine now exits on the camera's actual position and
-  eases the orthographic size toward `targetCameraSize` (matching vanilla), fixing both the load crash and a
-  potential camera lock-up.
-- **`CommandUnits.PlaceCommandedUnitsAndCalculateTargetPositions`** — gained a `bool _smartCommand` parameter.
-- **Treasure hunter gold** — `PerkManager.treasureHunterGoldAmount` was split per-wave; rewritten to use the new
-  `EnemySpawner.GetTreasureHunterBonus(wave, out amount)`.
-- **`Spawn.GetRandomPointOnSpawnLine`** — now requires an `NNConstraint`; supplied with the same flying/large/ground
-  priority the game uses.
-- **`PlayerInteraction.EquippedWeapon` → `ManualAttack`**, **`EquipWeapon(manual, auto)`**,
-  **`PerkManager.UnlockedEquippables` → `allEquippables`**, **`UpgradeCommander.moveSpeedMultiplicator` →
-  `CommandUnits.commanderUnitMoveSpeedMulti`**, **`SettingsManager.UseLargeInGameUI`** removed,
-  **`UnityEvent.m_PersistentCalls`** accessed via reflection, **`Lerp.Interpolate` → `Mathf.Lerp`**.
-
-### Install (players)
-
-1. Install [BepInEx 5 for Thronefall](https://thunderstore.io/c/thronefall/p/BepInEx/BepInExPack_Thronefall/)
-   (e.g. via Thunderstore Mod Manager / r2modman, same as the original mod).
-2. Download `com.badwolf.thronefall_mp.dll` from this repo's [Releases](../../releases).
-3. Drop it into `BepInEx/plugins/` (replacing the old one if present) and launch the game.
-
-> All players in a session must use the **same** build (the mod performs a version check on connect).
+> **Important:** This release is built specifically for **PC Game Pass (`XboxSaveServices`, Unity 6, AppID 480)** and is **not compatible with the Steam release**. Both players must use the exact same version (`v1.3.0`).
 
 ---
 
-## Original README
+## Features & Changes (v1.3.0 vs upstream v1.2.2)
 
-### Information
-This is the development repository for the WIP Thronefall Multiplayer mod.
-It uses BepInEx to inject code into the game.
+- **PC Game Pass (Xbox App) support (`1.0.7.0` / Unity 6):**
+  - Bundles BepInEx 5 + `LighterPatcher` + `com.rlabrecque.steamworks.net` for UWP/Game Pass installs.
+  - Initializes Steamworks P2P via Valve's public **Spacewar (`AppID 480`)** test app (`SteamBootstrap`), keeping Game Pass lobbies isolated via `VersionString`.
+  - Isolates multiplayer campaign progress, perk XP, and per-level runs into prefixed `MP_` saves (`SaveSlot`) while leaving settings/keybinds shared and automatically backing up saves to `BepInEx\save-backup` on first MP session. (Drop an empty `BepInEx\reset-mp-save.flag` file to wipe/reset MP saves while keeping solo saves intact.)
+- **Per-player weapons & perks + host-only mutators:**
+  - Each player keeps their own weapon (all weapons mapped, including Craaghelm DLC items) while sharing the union of selected perks; only the host controls mutators.
+  - Fixed overworld loadout wipes when entering levels or navigating the popup stack (`LoadoutFrames.CloseAllPopupFrames` / `LevelDataSync`).
+- **Host authority & co-op sync fixes:**
+  - Host shares map unlocks, level completions, and saved runs (chunked over `Channel.Game`), and respects New Run vs Continue (`OverwriteCurrentSave`).
+  - **Retry Day (Night 2+ / mid-night joiners):** Fixed client `NullReferenceException` when retrying after missing dawn (`EndscreenRetryHelperPatch`), and streams the host's in-memory `CurrentSave` cleanly while preserving each player's own weapon.
+  - **Client linked walls & buildings:** Fixed multi-segment walls (`ActivatorUpgradesThis`) sending one packet and charging once per segment—clients now build the entire wall atomically for a single cost.
+  - **Combat & UI stability:** Guarded `CommandUnitsPatch` against destroyed unit entries on 1.0.7.0, cleared fake-null player `TaggedObject` entries on transitions, fixed player ID `0` reservation & `GetAllPlayers()` iteration safety, and closed end-of-match/popup frames cleanly on scene change.
 
-### Development Setup
+---
 
-This is written in CSharp so you will have to acquire an IDE that can read .sln files (for example JetBrains Rider)
-You will also need an installation of Thronefall, run the setup.ps1 script to acquire all required dlls from your installation.
-After that open the solution file and run the build.
+## Install & Play (Players)
 
-### How to Run
+1. Close **Thronefall**.
+2. Download the release archive from [GitHub Releases](https://github.com/Dahshan228/share-the-crown/releases) or [Thunderstore](https://thunderstore.io/c/thronefall/) (**Manual Download** — Thunderstore Mod Manager does not auto-manage Xbox App installs).
+3. Extract the zip **outside** the game folder, then double-click `install.bat` (or copy the contents of `Content\` into your Thronefall `Content\` folder next to `thronefall.exe`, usually `C:\XboxGames\Thronefall\Content`).
+4. Open **Steam** and log in (a free Steam account works; Steam will show you playing *Spacewar* during co-op).
+5. Launch **Thronefall** from the Xbox App. Choose **Multiplayer** in the main menu to host or join.
 
-Download BepInEx 6 and copy it into your Thronefall directory.
-When you run the build it copies the ThronefallMultiplayer dlls to the correct plugin folder.
-Run your executable either directly or through Steam.
+**Uninstall / Disable:** Delete `winhttp.dll` from your `Thronefall\Content` folder.
+
+---
+
+## Building & Testing (Developers)
+
+- **Requirements:** .NET SDK 8/9, PC Game Pass install of Thronefall at `C:\XboxGames\Thronefall\Content` (or pass `-p:ThronefallDir=...`), and `lib\Assembly-CSharp.dll` + `lib\MMHOOK_Assembly-CSharp.dll`.
+- **Build:**
+  ```powershell
+  dotnet build Main\ThronefallMP.csproj -c Release -nologo
+  ```
+  Output: `bin\Main\Release\netstandard2.1\com.badwolf.thronefall_mp.dll`.
+- **Automated Two-Instance Co-op Test:**
+  ```powershell
+  powershell -NoProfile -File tools\run-two.ps1
+  ```
+  Launches two Game Pass instances over `127.0.0.1` (`TestDriver`) covering popup mirroring, per-player weapons, union perks, host-only mutators, client linked-wall builds, victory/defeat teardown, back-to-map, and mid-night dawn Retry Day.
+- **Thunderstore Package:**
+  ```powershell
+  tcli build
+  ```
+  Produces the validated Thunderstore archive in `Packages\` using `thunderstore.toml`.

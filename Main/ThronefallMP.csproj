@@ -3,15 +3,16 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>com.badwolf.thronefall_mp</AssemblyName>
-    <Description>Multiplayer mod for Thronefall</Description>
-    <Version>1.2.2</Version>
+    <Description>Online co-op mod for Thronefall on PC Game Pass (Share the Crown)</Description>
+    <Version>1.3.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
-    <PackageId>Thronefall Multiplayer</PackageId>
-    <Title>Thronefall Multiplayer</Title>
-    <Authors>Rikhardur Bjarni Einarsson (BadWolf)</Authors>
+    <PackageId>ShareTheCrown</PackageId>
+    <Title>Share the Crown (Thronefall Multiplayer - Game Pass)</Title>
+    <Authors>Rikhardur Bjarni Einarsson (BadWolf), Bwarhness, Ali Eldahshan (Dahshan228)</Authors>
     <Copyright>All rights reserved</Copyright>
     <Nullable>disable</Nullable>
+    <ThronefallDir Condition="'$(ThronefallDir)' == ''">C:\XboxGames\Thronefall\Content</ThronefallDir>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
@@ -31,10 +32,10 @@
 
   <!-- Xbox/Game Pass port: compile against the game's own Unity 6 modules, not the 2022.3 NuGet stubs. -->
   <ItemGroup>
-    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\UnityEngine.dll" Private="false" />
-    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\PackageTools.dll" Private="false" />
-    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\Drawing.dll" Private="false" />
-    <Reference Include="C:\XboxGames\Thronefall\Content\thronefall_Data\Managed\UnityEngine.*Module.dll" Private="false" />
+    <Reference Include="$(ThronefallDir)\thronefall_Data\Managed\UnityEngine.dll" Private="false" />
+    <Reference Include="$(ThronefallDir)\thronefall_Data\Managed\PackageTools.dll" Private="false" />
+    <Reference Include="$(ThronefallDir)\thronefall_Data\Managed\Drawing.dll" Private="false" />
+    <Reference Include="$(ThronefallDir)\thronefall_Data\Managed\UnityEngine.*Module.dll" Private="false" />
   </ItemGroup>
   
   <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
