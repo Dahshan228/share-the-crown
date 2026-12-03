@@ -6,14 +6,14 @@
 
 **Share the Crown** brings crossplay online co-op to **Thronefall** on **Steam** and **PC Game Pass / Xbox App** (Craaghelm / Unity `6000.3.x`), including shared loadouts, per-player weapons & perks, host-only mutators, cross-platform multiplayer save isolation, and host-authoritative sync fixes.
 
-> **Important:** Every player in the lobby (Steam or PC Game Pass) must run the exact same version (`v1.4.0 (Crossplay)`) and have the **Steam desktop client** running and logged in. Host and clients both need the **Craaghelm DLC** to play Craaghelm DLC maps; base game maps work for everyone.
+> **Important:** Every player in the lobby (Steam or PC Game Pass) must run the exact same version (`v1.4.1 (Crossplay)`) and have the **Steam desktop client** running and logged in. Host and clients both need the **Craaghelm DLC** to play Craaghelm DLC maps; base game maps work for everyone.
 
 ---
 
-## Features & Changes (v1.4.0)
+## Features & Changes (v1.4.1)
 
-- **Steam <-> PC Game Pass Crossplay (`SteamBootstrap`, `SaveSlot`, `GameServicesPatch`):**
-  - Connects Steam (`Thronefall.exe`) and PC Game Pass (`thronefall.exe`) players together via Valve's **Spacewar (`AppID 480`)** P2P networking (`thronefall_mp_crossplay_1.4.0`) with an optional `UseSpacewarForCrossplay` config toggle in `BepInEx\config\com.badwolf.thronefall_mp.cfg`.
+- **Steam ↔ PC Game Pass Crossplay (`SteamBootstrap`, `SaveSlot`, `GameServicesPatch`):**
+  - Connects Steam (`Thronefall.exe`) and PC Game Pass (`thronefall.exe`) players together via Valve's **Spacewar (`AppID 480`)** P2P networking (`thronefall_mp_crossplay_1.4.1`) with an optional `UseSpacewarForCrossplay` config toggle in `BepInEx\config\com.badwolf.thronefall_mp.cfg`.
   - Guards `SteamAPI.RestartAppIfNecessary` on Steam so it never forces a relaunch back to native AppID `2239150`, avoids leaving persistent `steam_appid.txt` files on Steam, and suppresses leaderboard uploads (`IGameServices.UploadHighscore`) in multiplayer or Spacewar mode.
   - Dynamically patches every concrete `ISaveServices` implementation (`XboxSaveServices` VFS on Game Pass and file-based save services in `%USERPROFILE%\AppData\LocalLow\Grizzly Games\Thronefall` on Steam), isolating multiplayer saves with an `MP_` filename prefix while keeping settings/keybinds shared and automatically backing up saves to `BepInEx\save-backup` on first MP session. (Drop an empty `BepInEx\reset-mp-save.flag` file before hosting/joining to reset MP saves while keeping solo saves intact.)
 - **Per-player weapons & perks + host-only mutators:**
@@ -41,15 +41,15 @@
 ## Install & Play (Players)
 
 ### Steam (Mod Manager or Manual)
-- **Mod Manager (r2modman / Gale / Thunderstore):** Install **`ShareTheCrown`** (automatically pulls `BepInExPack_Thronefall`), keep Steam running, and click **Play modded**.
+- **Mod Manager (r2modman / Gale / Thunderstore):** Install **`ShareTheCrownCrossplay`** (automatically pulls `BepInExPack_Thronefall`), keep Steam running, and click **Play modded**.
 - **Manual:** Install `BepInExPack_Thronefall` into your Steam Thronefall folder (`Thronefall_Data`'s parent folder), then drop `plugins\ThronefallMultiplayer\*` from the Thunderstore zip into `BepInEx\plugins\ThronefallMultiplayer\`.
 
 ### PC Game Pass / Xbox App
 1. Close **Thronefall**.
-2. Download `ShareTheCrown-v1.4.0-GamePass.zip` from [GitHub Releases](https://github.com/Dahshan228/share-the-crown/releases) (or use `BepInExPack_Thronefall` + **ShareTheCrown** **Manual Download** from Thunderstore).
+2. Download `ShareTheCrown-v1.4.1-GamePass.zip` from [GitHub Releases](https://github.com/Dahshan228/share-the-crown/releases) (or use `BepInExPack_Thronefall` + **ShareTheCrownCrossplay** **Manual Download** from Thunderstore).
 3. Extract the zip **outside** the game folder, then double-click `install.bat` (or copy the contents of `Content\` into `C:\XboxGames\Thronefall\Content`).
 4. Open **Steam** and log in (a free account works; Steam shows you playing *Spacewar*).
-5. Launch **Thronefall** from the Xbox App, verify `Share the Crown v1.4.0 (Crossplay)` in the bottom-right, and choose **Multiplayer** to host or join.
+5. Launch **Thronefall** from the Xbox App, verify `Share the Crown v1.4.1 (Crossplay)` in the bottom-right, and choose **Multiplayer** to host or join.
 
 **Uninstall / Disable:** Delete `winhttp.dll` from your Thronefall folder.
 

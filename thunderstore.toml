@@ -3,8 +3,8 @@ schemaVersion = "0.0.1"
 
 [package]
 namespace = "Dahshan228"
-name = "ShareTheCrown"
-versionNumber = "1.4.0"
+name = "ShareTheCrownCrossplay"
+versionNumber = "1.4.1"
 description = "Crossplay online co-op for Thronefall on Steam and PC Game Pass (Xbox App): Spacewar P2P, per-player weapons & perks, host-only mutators, and co-op sync fixes."
 websiteUrl = "https://github.com/Dahshan228/share-the-crown"
 containsNsfwContent = false

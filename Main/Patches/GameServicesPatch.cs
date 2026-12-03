@@ -13,9 +13,24 @@ public static class GameServicesPatch
     private static IEnumerable<MethodBase> TargetMethods()
     {
         var seen = new HashSet<MethodBase>();
-        foreach (var type in typeof(IGameServices).Assembly.GetTypes())
+        foreach (var type in AccessTools.GetTypesFromAssembly(typeof(IGameServices).Assembly))
         {
-            if (type.IsInterface || type.IsAbstract || !typeof(IGameServices).IsAssignableFrom(type))
+            if (type == null || type.IsInterface || type.IsAbstract)
+            {
+                continue;
+            }
+
+            bool assignable;
+            try
+            {
+                assignable = typeof(IGameServices).IsAssignableFrom(type);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (!assignable)
             {
                 continue;
             }
@@ -28,7 +43,9 @@ public static class GameServicesPatch
         }
 
         // Legacy Steam builds also exposed SteamManager.UploadHighscore directly.
-        var legacyUpload = AccessTools.Method(typeof(SteamManager), "UploadHighscore");
+        var legacyUpload = typeof(SteamManager).GetMethod(
+            "UploadHighscore",
+            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
         if (legacyUpload != null && seen.Add(legacyUpload))
         {
             yield return legacyUpload;

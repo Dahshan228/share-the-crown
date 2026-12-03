@@ -17,7 +17,6 @@ namespace ThronefallMP;
 public class SteamBootstrap : MonoBehaviour
 {
     private const string SpacewarAppId = "480";
-    private const string TempAppIdFlag = "# temporary created by Share the Crown crossplay\n";
 
     private static bool _bootstrapInitialized;
     private static bool _restartPatched;
@@ -28,7 +27,9 @@ public class SteamBootstrap : MonoBehaviour
 
     private static bool DetectRealSteamBuild()
     {
-        return AccessTools.Method(typeof(SteamManager), "Awake") != null;
+        return typeof(SteamManager).GetMethod(
+            "Awake",
+            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null;
     }
 
     public static void Init(GameObject host, bool useSpacewarForCrossplay)

@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using BepInEx;
 using HarmonyLib;
+using Steamworks;
+using Thronefall.SaveServices;
 using ThronefallMP.Components;
 using ThronefallMP.Network;
 using ThronefallMP.Network.Packets.Game;
@@ -175,6 +177,18 @@ public partial class TestDriver : MonoBehaviour
 
         Check("two players in the session", PlayerCount == 2, $"players={PlayerCount}");
         Check("saves are in the multiplayer slot", SaveSlot.Multiplayer);
+        Check("crossplay Spacewar AppID 480 active",
+            SteamBootstrap.IsSpacewarActive && SteamUtils.GetAppID().m_AppId == 480,
+            $"app={SteamUtils.GetAppID()}");
+        Check("crossplay lobby version matches",
+            Plugin.VersionString == $"thronefall_mp_crossplay_{PluginInfo.PLUGIN_VERSION}",
+            Plugin.VersionString);
+        Check("MP save path isolation active",
+            Path.GetFileName(SaveServicesLocator.Instance.GetFullSavePath("ThroneSave.sav")) == "MP_ThroneSave.sav");
+        Check("SteamAPI.RestartAppIfNecessary guard keeps crossplay active",
+            !SteamAPI.RestartAppIfNecessary((AppId_t)2239150));
+        Check("no leftover steam_appid.txt in game directory",
+            !File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "steam_appid.txt")));
 
         // Cycle 1: client opens and starts, client builds a linked multi-segment wall, host presses back.
         yield return Cycle(1, opener: false, backPresser: true, defeat: false,

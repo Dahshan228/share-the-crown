@@ -1,5 +1,10 @@
 # Changelog
 
+### 1.4.1 — Share the Crown Crossplay (Steam + PC Game Pass)
+* **Thunderstore listing & visibility:** Published as **`ShareTheCrownCrossplay`** (replacing the deprecated `ShareTheCrown` listing that carried a stale `1.3.0` rejection flag) so both Steam mod managers and Thunderstore browsing can find and install the mod cleanly.
+* **Multiplayer browser status & zero-warning startup (`LobbyListPanelUIConstruction`, `SteamBootstrap`, `GameServicesPatch`):** Added a live `Crossplay Active: Steam + PC Game Pass (AppID 480)` banner at the top of the multiplayer lobby browser and eliminated harmless `HarmonyX` lookup warnings on Xbox Game Pass when probing Steam-only `SteamManager` methods.
+* **Automated crossplay assertions (`TestDriver`):** Added runtime assertions verifying AppID `480`, `thronefall_mp_crossplay_1.4.1`, `MP_` save isolation, `SteamAPI.RestartAppIfNecessary` blocking, and zero leftover `steam_appid.txt`.
+
 ### 1.4.0 — Share the Crown (Steam + PC Game Pass Crossplay)
 * **Steam <-> PC Game Pass crossplay (`SteamBootstrap`, `Plugin`):** Runs both Steam and PC Game Pass players under Steamworks Spacewar (`AppID 480`) and unified lobby version `thronefall_mp_crossplay_1.4.0` by default, with `[BepInProcess]` supporting both `Thronefall.exe` and `thronefall.exe`.
 * **Steam startup & restart protection (`SteamBootstrap`):** Guards `SteamAPI.RestartAppIfNecessary` cleanly so Steam installs do not relaunch back to native AppID `2239150`, cleans up temporary `steam_appid.txt` files created by the bootstrapper so unmodded vanilla Steam launches stay untouched, and adds a `[Network] UseSpacewarForCrossplay` config toggle (enabled by default).

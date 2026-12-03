@@ -197,9 +197,24 @@ public static class SaveSlot
 
     private static IEnumerable<Type> SaveServiceImplementations()
     {
-        foreach (var type in typeof(ISaveServices).Assembly.GetTypes())
+        foreach (var type in AccessTools.GetTypesFromAssembly(typeof(ISaveServices).Assembly))
         {
-            if (!type.IsInterface && !type.IsAbstract && typeof(ISaveServices).IsAssignableFrom(type))
+            if (type == null || type.IsInterface || type.IsAbstract)
+            {
+                continue;
+            }
+
+            bool assignable;
+            try
+            {
+                assignable = typeof(ISaveServices).IsAssignableFrom(type);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (assignable)
             {
                 yield return type;
             }

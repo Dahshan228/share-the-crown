@@ -29,6 +29,17 @@ public partial class LobbyListPanel
         var rectTransform = multiplayer.GetComponent<RectTransform>();
         rectTransform.anchorMin = new Vector2(0, 0);
         rectTransform.anchorMax = new Vector2(1, 1);
+
+        var modeBanner = UIHelper.CreateText(
+            multiplayer,
+            "crossplay_status",
+            SteamBootstrap.IsSpacewarActive
+                ? $"Crossplay Active: Steam + PC Game Pass (AppID 480) · v{PluginInfo.PLUGIN_VERSION}"
+                : $"Steam-Only Mode (AppID 2239150) · v{PluginInfo.PLUGIN_VERSION}");
+        modeBanner.fontSize = 18;
+        modeBanner.alignment = TextAlignmentOptions.Center;
+        modeBanner.color = UIManager.TextColor;
+        UIHelper.SetLayoutElement(modeBanner.gameObject, minHeight: 26, flexibleHeight: 0);
         
         var lobbiesUI = UIHelper.CreateUIObject("lobbies", multiplayer);
         UIHelper.SetLayoutGroup<VerticalLayoutGroup>(
