@@ -622,6 +622,14 @@ public static class PacketHandler
         return packet;
     }
 
+    // Host side: read host's saved run JSON for a level, or "" if none exists.
+    internal static string ReadHostMatchSaveText(string level)
+    {
+        var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
+        var path = saves.GetFullSavePath(level + ".json");
+        return saves.Exists(path) ? saves.ReadAllText(path) : "";
+    }
+
     // Host side: hand the host's saved run for a level to one peer (target) or everyone (null target).
     internal static void SendHostMatchSave(string level, SteamNetworkingIdentity? target = null)
     {
@@ -631,9 +639,19 @@ public static class PacketHandler
             return;
         }
 
-        var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
-        var path = saves.GetFullSavePath(level + ".json");
-        var text = saves.Exists(path) ? saves.ReadAllText(path) : "";
+        SendHostMatchSaveText(level, ReadHostMatchSaveText(level), target);
+    }
+
+    // Host side: send explicit match save JSON (or "" for Parts == 0 / fresh start) to one peer or all.
+    internal static void SendHostMatchSaveText(string level, string text, SteamNetworkingIdentity? target = null)
+    {
+        var network = Plugin.Instance.Network;
+        if (!network.Server || !network.Online || string.IsNullOrEmpty(level))
+        {
+            return;
+        }
+
+        text ??= "";
         var parts = text.Length == 0 ? 0 : (text.Length + HostMatchSavePacket.ChunkSize - 1) / HostMatchSavePacket.ChunkSize;
         if (parts > 250)
         {
@@ -667,17 +685,22 @@ public static class PacketHandler
     private static void HandleHostMatchSave(SteamNetworkingIdentity sender, BasePacket ipacket)
     {
         var network = Plugin.Instance.Network;
-        if (network.Server || !network.IsServer(sender.GetSteamID()) || !SaveSlot.Multiplayer ||
-            !SceneTransitionManagerPatch.InLevelSelect)
+        if (network.Server || !network.IsServer(sender.GetSteamID()) || !SaveSlot.Multiplayer)
         {
             return;
         }
 
         var packet = (HostMatchSavePacket)ipacket;
+        if (!SceneTransitionManagerPatch.InLevelSelect && packet.Level != SceneTransitionManagerPatch.CurrentScene)
+        {
+            return;
+        }
+
         var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
         if (packet.Parts == 0)
         {
-            // The host has no run for this level, so neither may we: force a fresh start.
+            IncomingMatchSave.Remove(packet.Level);
+            // The host has no run for this level (or chose a fresh start), so force a fresh start.
             MatchSaveLoadHandler.OverwriteCurrentSave = true;
             Plugin.Log.LogInfo($"[HostAuthority] host has no saved run for '{packet.Level}', starting fresh");
             return;
@@ -703,6 +726,11 @@ public static class PacketHandler
         saves.WriteAllText(saves.GetFullSavePath(packet.Level + ".json"), string.Concat(parts));
         MatchSaveLoadHandler.OverwriteCurrentSave = false;
         MatchSaveLoadHandler.TryLoadRun(packet.Level);
+        if (!SceneTransitionManagerPatch.InLevelSelect && Plugin.Instance.PlayerManager.LocalPlayer != null)
+        {
+            // TryLoadRun runs ApplyLoadout(), which equips the host's weapon; keep our own weapon.
+            Equip.SetLocalWeapon(Plugin.Instance.PlayerManager.LocalPlayer.Weapon);
+        }
         Plugin.Log.LogInfo($"[HostAuthority] using the host's saved run for '{packet.Level}'");
 
         // The popup may already be showing the old save's Continue button: redraw it.

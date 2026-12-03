@@ -81,6 +81,7 @@ public static class LocalLink
     // Host: start accepting clients.
     public static void StartHost()
     {
+        _listener?.Stop(); // hosting again (back to the menu and host) must not fail on a port still in use
         _listener = new TcpListener(IPAddress.Loopback, Port);
         _listener.Start();
         new Thread(AcceptLoop) { IsBackground = true }.Start();

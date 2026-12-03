@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using ThronefallMP.Network;
 using ThronefallMP.Network.Packets.Administration;
 using ThronefallMP.Network.Packets.Game;
@@ -17,11 +18,19 @@ public partial class TestDriver
 
     private IEnumerator Pumped(IEnumerator inner)
     {
-        // Runs a step while still pumping the fake client every frame.
+        // Recursively pump even through nested coroutines (Until / Wait), since Unity runs a
+        // yielded IEnumerator to completion before returning to the outer MoveNext().
         while (inner.MoveNext())
         {
-            _fake?.Pump();
-            yield return inner.Current;
+            if (inner.Current is IEnumerator nested)
+            {
+                yield return Pumped(nested);
+            }
+            else
+            {
+                _fake?.Pump();
+                yield return inner.Current;
+            }
         }
     }
 
@@ -65,6 +74,7 @@ public partial class TestDriver
         yield return Pumped(FakeCycle(2, clientBack: false, defeat: false, Equipment.ArcherySkills, Equipment.HeavyArmor));
         yield return Pumped(FakeCycle(3, clientBack: true, defeat: true, Equipment.MeleeDamage, Equipment.RangedDamage, levelUp: true));
         yield return Pumped(FakeCycle(4, clientBack: false, defeat: true, Equipment.HeavyArmor, Equipment.RangedDamage, levelUp: true, restart: true));
+        yield return Pumped(RetryDawnCheck());
 
         // The second player leaves: the host must carry on alone without errors.
         _fake.Close();
@@ -243,5 +253,67 @@ public partial class TestDriver
         Check($"{tag} host has no UI frame stuck after back to map", UIFrameManager.instance.ActiveFrame == null,
             UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
         Check($"{tag} still two players connected", Net.Online && AllPawnsPresent);
+    }
+
+    // Retry Day after dawn when the latest checkpoint lives only in host RAM (or the disk save is
+    // stale) must stream the host's in-memory CurrentSave to peers, preserve the dawn loadout, and
+    // ignore rogue perks from the pressing client.
+    private IEnumerator RetryDawnCheck()
+    {
+        const string tag = "[retry dawn]";
+        yield return Until($"{tag} match ready", () => InMatch && AllPawnsPresent, 60f);
+
+        Traverse.Create(EnemySpawner.instance).Field<int>("wavenumber").Value = 1;
+        MatchSaveLoadHandler.OverwriteCurrentSave = true;
+        Traverse.Create(FindObjectOfType<LocalMatchSaveLoad>()).Method("Save").GetValue();
+        yield return null;
+
+        var save = MatchSaveLoadHandler.CurrentSave;
+        Check($"{tag} dawn save created on host", save != null);
+        if (save == null)
+        {
+            yield break;
+        }
+
+        save.highestScoreThisRun = 4242;
+        save.ConvertObjectDataToStrings();
+        var saves = Thronefall.SaveServices.SaveServicesLocator.Instance;
+        saves.WriteAllText(saves.GetFullSavePath(Level + ".json"), "{\"highestScoreThisRun\":999}");
+
+        _fake.MatchSaves.Clear();
+        Net.Send(new ResignPacket());
+        LocalGamestate.Instance.SetState(LocalGamestate.State.AfterMatchDefeat);
+        yield return Until($"{tag} defeat screen shown", EndFrameUp, 25f);
+        yield return Wait(2f);
+
+        _fake.Send(new RequestLevelPacket
+        {
+            To = Level,
+            From = Level,
+            OverwriteSave = false,
+            Perks = new List<Equipment> { Equipment.CastleFortifications }
+        });
+
+        yield return Until($"{tag} host sent in-memory dawn save chunks",
+            () => _fake.MatchSaves.Any(m => m.Level == Level && m.Parts > 0 &&
+                  _fake.MatchSaves.Count(x => x.Level == Level) >= m.Parts), 20f);
+        var parts = _fake.MatchSaves.Where(m => m.Level == Level && m.Parts > 0).OrderBy(m => m.Part).ToList();
+        var json = string.Concat(parts.Select(m => m.Text));
+        Check($"{tag} wire save carries host in-memory dawn score", json.Contains("\"highestScoreThisRun\":4242"));
+
+        yield return Until($"{tag} host reloaded into restarted day",
+            () => InMatch && LocalGamestate.Instance.CurrentState == LocalGamestate.State.InMatch && AllPawnsPresent, 120f);
+        yield return Wait(4f);
+        Check($"{tag} defeat screen gone after dawn retry", !EndFrameUp());
+        Check($"{tag} no UI frame stuck after dawn retry", UIFrameManager.instance.ActiveFrame == null,
+            UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
+        Check($"{tag} OverwriteCurrentSave cleared for dawn load", !MatchSaveLoadHandler.OverwriteCurrentSave);
+        Check($"{tag} host resumed its in-memory dawn save",
+            MatchSaveLoadHandler.CurrentSave != null && MatchSaveLoadHandler.CurrentSave.highestScoreThisRun == 4242);
+        Check($"{tag} host resumed wave from dawn save",
+            EnemySpawner.instance != null && EnemySpawner.instance.Wavenumber == 1);
+        Check($"{tag} host kept dawn loadout instead of client perks",
+            Has(Equipment.HeavyArmor) && Has(Equipment.RangedDamage) && Has(Equipment.Turtle) &&
+            !Has(Equipment.CastleFortifications));
     }
 }

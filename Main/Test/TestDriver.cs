@@ -184,6 +184,9 @@ public partial class TestDriver : MonoBehaviour
         // Cycle 3: defeat instead of victory, host opens, client presses back to map.
         yield return Cycle(3, opener: true, backPresser: false, defeat: true,
             hostPerk: Equipment.MeleeDamage, clientPerk: Equipment.RangedDamage);
+        // Cycle 4: defeat on Night 2 when only the host has a dawn save; client triggers Retry Day.
+        yield return Cycle(4, opener: true, backPresser: true, defeat: false,
+            hostPerk: Equipment.HeavyArmor, clientPerk: Equipment.RangedDamage, retryDawn: true);
 
         Log($"DONE passes={_passes} fails={_fails}");
         yield return Wait(3f);
@@ -191,7 +194,8 @@ public partial class TestDriver : MonoBehaviour
     }
 
     // opener: true = host opens the loadout and starts the level; false = client does.
-    private IEnumerator Cycle(int n, bool opener, bool backPresser, bool defeat, Equipment hostPerk, Equipment clientPerk)
+    private IEnumerator Cycle(int n, bool opener, bool backPresser, bool defeat, Equipment hostPerk, Equipment clientPerk,
+        bool retryDawn = false)
     {
         var tag = $"[cycle {n}]";
         var iOpen = opener == Host;
@@ -203,7 +207,10 @@ public partial class TestDriver : MonoBehaviour
         yield return Until($"{tag} overworld idle", () => InOverworld && !LoadoutFrames.PopupOpen && AllPawnsPresent, 90f);
         yield return Wait(3f);
         Check($"{tag} no end screen left in the overworld", !EndFrameUp());
-        Check($"{tag} no UI frame stuck open", UIFrameManager.instance.ActiveFrame == null,
+        // The opener can already have opened the popup on this side (its own wait ended first): that frame is
+        // expected, not stuck. Stuck frames after back-to-map are caught by the end-of-cycle check.
+        Check($"{tag} no UI frame stuck open",
+            UIFrameManager.instance.ActiveFrame == null || (!iOpen && LoadoutFrames.PopupOpen),
             UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
 
         // --- open the loadout popup on one side, the other must follow ---
@@ -273,6 +280,58 @@ public partial class TestDriver : MonoBehaviour
 
         Check($"{tag} pawn never knocked out at level start", !deadSeen);
         Check($"{tag} no 'you died' banner while alive", !bannerSeen);
+
+        if (retryDawn)
+        {
+            yield return Wait(2f);
+            if (Host)
+            {
+                Traverse.Create(EnemySpawner.instance).Field<int>("wavenumber").Value = 1;
+                MatchSaveLoadHandler.OverwriteCurrentSave = true;
+                Traverse.Create(FindObjectOfType<LocalMatchSaveLoad>()).Method("Save").GetValue();
+                yield return null;
+                if (MatchSaveLoadHandler.CurrentSave != null)
+                {
+                    MatchSaveLoadHandler.CurrentSave.highestScoreThisRun = 7777;
+                    MatchSaveLoadHandler.CurrentSave.ConvertObjectDataToStrings();
+                }
+
+                yield return Wait(2f);
+                Net.Send(new ResignPacket());
+                LocalGamestate.Instance.SetState(LocalGamestate.State.AfterMatchDefeat);
+            }
+            else
+            {
+                Traverse.Create(EnemySpawner.instance).Field<int>("wavenumber").Value = 1;
+                Traverse.Create(typeof(MatchSaveLoadHandler)).Field("currentSave").SetValue(null);
+            }
+
+            yield return Until($"{tag} defeat screen for dawn retry", EndFrameUp, 25f);
+            yield return Wait(2f);
+            if (!Host)
+            {
+                Check($"{tag} client has no in-memory save before retry", MatchSaveLoadHandler.CurrentSave == null);
+                FindObjectOfType<EndscreenRetryHelper>(true).RestartLastDay();
+            }
+
+            yield return Wait(4f);
+            yield return Until($"{tag} dawn retry reloaded",
+                () => InMatch && LocalGamestate.Instance.CurrentState == LocalGamestate.State.InMatch && AllPawnsPresent, 120f);
+            yield return Wait(4f);
+            Check($"{tag} defeat screen gone after dawn retry", !EndFrameUp());
+            Check($"{tag} no UI frame stuck after dawn retry", UIFrameManager.instance.ActiveFrame == null,
+                UIFrameManager.instance.ActiveFrame != null ? UIFrameManager.instance.ActiveFrame.name : "");
+            Check($"{tag} OverwriteCurrentSave is false after dawn retry", !MatchSaveLoadHandler.OverwriteCurrentSave);
+            Check($"{tag} resumed host in-memory dawn save",
+                MatchSaveLoadHandler.CurrentSave != null && MatchSaveLoadHandler.CurrentSave.highestScoreThisRun == 7777);
+            Check($"{tag} resumed wave from dawn save",
+                EnemySpawner.instance != null && EnemySpawner.instance.Wavenumber == 1);
+            Check($"{tag} weapon preserved across dawn retry",
+                Plugin.Instance.PlayerManager.LocalPlayer.Weapon == myWeapon,
+                Plugin.Instance.PlayerManager.LocalPlayer.Weapon.ToString());
+            Check($"{tag} union loadout preserved across dawn retry",
+                Has(hostPerk) && Has(clientPerk) && Has(mutator));
+        }
 
         // --- end of match, host decides ---
         if (Host)

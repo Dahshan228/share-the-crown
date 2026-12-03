@@ -43,15 +43,18 @@ public class LevelDataSync : BaseSync
             });
         }
             
-        foreach (var item in PerkManager.instance.CurrentlyEquipped)
+        if (!SceneTransitionManagerPatch.InLevelSelect)
         {
-            var equipment = Equip.Convert(item.name);
-            if (equipment is Equipment.LongBow or Equipment.LightSpear or Equipment.HeavySword)
+            foreach (var item in PerkManager.instance.CurrentlyEquipped)
             {
-                continue;
+                var equipment = Equip.Convert(item.name);
+                if (equipment == Equipment.Invalid || Equip.Weapons.Contains(equipment))
+                {
+                    continue;
+                }
+                
+                packet.Perks.Add(equipment);
             }
-            
-            packet.Perks.Add(equipment);
         }
         
         return packet;
@@ -112,7 +115,7 @@ public class LevelDataSync : BaseSync
             return;
         }
 
-        if (packet.To == "_LevelSelect")
+        if (SceneTransitionManagerPatch.IsLevelSelectScene(packet.To))
         {
             SceneTransitionManagerPatch.Transition(packet.To, packet.From);
             return;
@@ -120,31 +123,75 @@ public class LevelDataSync : BaseSync
 
         if (packet.To == packet.From)
         {
-            // The restart path skips the weapon-request handshake, but the pressing machine just
-            // re-applied its loadout (RestartLastDay's ApplyLoadout / the Start Over perk re-pick),
-            // which only mutated PerkManager on THAT machine. Difficulty getters and the win bonus
-            // read the host's PerkManager, so adopt the presser's perks here; the regular
-            // SyncLevelDataPacket diff then propagates them to everyone else.
+            var save = MatchSaveLoadHandler.CurrentSave;
+            var shouldResumeDawn = !packet.OverwriteSave &&
+                                   EnemySpawner.instance != null &&
+                                   EnemySpawner.instance.Wavenumber > 0 &&
+                                   save != null &&
+                                   !save.runComplete;
+            if (shouldResumeDawn)
+            {
+                // Re-apply the dawn save's loadout on the host while preserving the host's weapon
+                // (in case a peer with no/stale CurrentSave initiated Retry), then stream the
+                // in-memory CurrentSave ahead of RestartLevelPacket on the ordered Game channel so
+                // every client — including mid-night joiners — resumes the same dawn state.
+                MatchSaveLoadHandler.OverwriteCurrentSave = false;
+                save.ApplyLoadout();
+                Equip.SetLocalWeapon(Plugin.Instance.PlayerManager.LocalPlayer.Weapon);
+                save.ConvertObjectDataToStrings();
+                PacketHandler.SendHostMatchSaveText(packet.To, JsonUtility.ToJson(save));
+                Plugin.Instance.Network.Send(new RestartLevelPacket { OverwriteSave = false }, true);
+                return;
+            }
+
+            // Start Over (OverwriteSave == true) or Night 1 retry (no dawn save yet): adopt the
+            // presser's perks + host weapon and tell every peer to start fresh from Day 1.
+            MatchSaveLoadHandler.OverwriteCurrentSave = true;
             Equip.ClearEquipments();
             foreach (var perk in packet.Perks)
             {
-                if (perk == Equipment.Invalid)
+                if (perk == Equipment.Invalid || Equip.Weapons.Contains(perk))
                 {
                     continue;
                 }
 
-                if (!Equip.Weapons.Contains(perk))
-                {
-                    Equip.EquipEquipment(perk);
-                }
+                Equip.EquipEquipment(perk);
             }
 
-            Equip.EquipEquipment(Plugin.Instance.PlayerManager.LocalPlayer.Weapon);
-            Plugin.Instance.Network.Send(new RestartLevelPacket { OverwriteSave = packet.OverwriteSave }, true);
+            Equip.SetLocalWeapon(Plugin.Instance.PlayerManager.LocalPlayer.Weapon);
+            PacketHandler.SendHostMatchSaveText(packet.To, "");
+            Plugin.Instance.Network.Send(new RestartLevelPacket { OverwriteSave = true }, true);
             return;
         }
         
-        PacketHandler.SendHostMatchSave(packet.To);
+        if (packet.OverwriteSave)
+        {
+            MatchSaveLoadHandler.OverwriteCurrentSave = true;
+            PacketHandler.SendHostMatchSaveText(packet.To, "");
+        }
+        else
+        {
+            var text = PacketHandler.ReadHostMatchSaveText(packet.To);
+            if (string.IsNullOrEmpty(text))
+            {
+                MatchSaveLoadHandler.OverwriteCurrentSave = true;
+                PacketHandler.SendHostMatchSaveText(packet.To, "");
+            }
+            else
+            {
+                MatchSaveLoadHandler.OverwriteCurrentSave = false;
+                MatchSaveLoadHandler.TryLoadRun(packet.To);
+                if (MatchSaveLoadHandler.CurrentSave == null || MatchSaveLoadHandler.CurrentSave.runComplete)
+                {
+                    MatchSaveLoadHandler.OverwriteCurrentSave = true;
+                    PacketHandler.SendHostMatchSaveText(packet.To, "");
+                }
+                else
+                {
+                    PacketHandler.SendHostMatchSaveText(packet.To, text);
+                }
+            }
+        }
         _activeRequest = new LevelRequest
         {
             To = packet.To,
@@ -281,18 +328,27 @@ public class LevelDataSync : BaseSync
 
     private static void HandleSyncPacket(SyncLevelDataPacket packet)
     {
-        Equip.ClearEquipments();
-        foreach (var perk in packet.Perks)
+        var inLevelSelect = SceneTransitionManagerPatch.IsLevelSelectScene(packet.Level);
+        if (!inLevelSelect)
         {
-            Equip.EquipEquipment(perk);
+            Equip.ClearEquipments();
+            foreach (var perk in packet.Perks)
+            {
+                Equip.EquipEquipment(perk);
+            }
         }
 
         foreach (var data in packet.PlayerData)
         {
             var player = Plugin.Instance.PlayerManager.Get(data.PlayerId);
+            if (player == null)
+            {
+                continue;
+            }
+
             player.SpawnID = data.SpawnId;
             player.Weapon = data.Weapon;
-            if (player.Id == Plugin.Instance.PlayerManager.LocalId)
+            if (!inLevelSelect && player.Id == Plugin.Instance.PlayerManager.LocalId)
             {
                 Equip.EquipEquipment(player.Weapon);
             }

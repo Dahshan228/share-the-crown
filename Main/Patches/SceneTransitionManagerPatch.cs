@@ -4,6 +4,7 @@ using Steamworks;
 using ThronefallMP.Components;
 using ThronefallMP.Network;
 using ThronefallMP.Network.Packets.Game;
+using ThronefallMP.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -16,6 +17,17 @@ public static class SceneTransitionManagerPatch
     public static bool InLevelSelect;
     
     private static bool _transitionHookEnabled = true;
+
+    public static bool IsLevelSelectScene(string scene, SceneTransitionManager manager = null)
+    {
+        manager ??= SceneTransitionManager.instance;
+        if (manager == null)
+        {
+            return scene == "_LevelSelect";
+        }
+
+        return scene == manager.levelSelectScene || scene == manager.levelSelectSceneCraaghelm;
+    }
     
     public static void Apply()
     {
@@ -74,6 +86,15 @@ public static class SceneTransitionManagerPatch
                 packet.Perks.Add(Equip.Convert(item.name));
             }
 
+            // Lock in any overworld loadout edits and clear the frame stack at once before
+            // triggering synchronous transitions so neither ResetLoadoutOnCancel, intermediate
+            // LevelSelectUIFrameHelper.OnShow(), nor reward coroutines can fire against the next scene.
+            LoadoutFrames.LockInPopupLoadouts();
+            if (UIFrameManager.instance != null)
+            {
+                UIFrameManager.instance.CloseAllFrames();
+            }
+
             if (Plugin.Instance.Network.Server)
             {
                 var id = new SteamNetworkingIdentity();
@@ -84,12 +105,11 @@ public static class SceneTransitionManagerPatch
             {
                 Plugin.Instance.Network.Send(packet);
             }
-            UIFrameManager.instance.CloseAllFrames();
             return;
         }
         
         CurrentScene = scene;
-        InLevelSelect = self.levelSelectScene == scene;
+        InLevelSelect = IsLevelSelectScene(scene, self);
         if (Plugin.Instance.Network.Online)
         {
             // The static mode survives from whatever this machine played last (e.g. Eternal Trials) and would make
@@ -123,6 +143,12 @@ public static class SceneTransitionManagerPatch
             }
 
             Object.Destroy(data.gameObject);
+        }
+
+        if (Plugin.Instance.Network.Online && UIFrameManager.instance != null)
+        {
+            LoadoutFrames.LockInPopupLoadouts();
+            UIFrameManager.instance.CloseAllFrames();
         }
         
         original(self, scene);

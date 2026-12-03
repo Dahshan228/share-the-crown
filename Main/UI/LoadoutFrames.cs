@@ -143,27 +143,38 @@ public static class LoadoutFrames
         return sb.ToString();
     }
 
-    // Closing can pop the grid back to the level-select frame rather than fully exiting, so close until
-    // no popup-family frame is active (bounded — the family is at most a few frames deep).
+    // Lock in any ResetLoadoutOnCancel components on overworld loadout frames before closing them so
+    // OnDeactivate never reverts CurrentlyEquipped to its on-open snapshot.
+    public static void LockInPopupLoadouts()
+    {
+        Resolve();
+        foreach (var helper in _loadoutHelpers)
+        {
+            if (helper == null)
+            {
+                continue;
+            }
+
+            var cancel = helper.GetComponentInChildren<ResetLoadoutOnCancel>(true);
+            if (cancel != null)
+            {
+                cancel.LockInLoadout();
+            }
+        }
+    }
+
+    // Clear the whole popup stack at once instead of calling CloseActiveFrame() per layer: popping
+    // Perk Select back to Level Select re-activates LevelSelectUIFrameHelper.OnShow(), which calls
+    // MatchSaveLoadHandler.TryLoadRun() -> ApplyLoadout() and wipes merged multiplayer perks.
     public static void CloseAllPopupFrames()
     {
         var ui = UIFrameManager.instance;
-        for (var i = 0; i < 4 && ui != null && IsPopupFrame(ui.ActiveFrame); ++i)
+        if (ui == null || !IsPopupFrame(ui.ActiveFrame))
         {
-            var helper = HelperFor(ui.ActiveFrame);
-            if (helper != null)
-            {
-                // Closing the grid frame fires ResetLoadoutOnCancel.OnDeactivate, which reverts
-                // CurrentlyEquipped to its on-open snapshot unless the loadout was locked in. A
-                // programmatic (remote/level-start) close must keep the synced selection.
-                var cancel = helper.GetComponentInChildren<ResetLoadoutOnCancel>(true);
-                if (cancel != null)
-                {
-                    cancel.LockInLoadout();
-                }
-            }
-
-            ui.CloseActiveFrame();
+            return;
         }
+
+        LockInPopupLoadouts();
+        ui.CloseAllFrames();
     }
 }

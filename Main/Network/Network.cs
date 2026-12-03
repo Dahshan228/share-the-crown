@@ -343,12 +343,13 @@ public class Network : MonoBehaviour
     // Test entry point (what choosing a lobby in the list does): join the localhost host.
     public bool LocalConnect(string password)
     {
+        // CloseLobby drops every local socket, so it must run before the new connection is opened.
+        CloseLobby();
         if (!LocalLink.TryConnect())
         {
             return false;
         }
 
-        CloseLobby();
         Connect(LocalLobby, password);
         return true;
     }

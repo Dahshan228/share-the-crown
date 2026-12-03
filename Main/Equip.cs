@@ -412,6 +412,15 @@ public static class Equip
         Plugin.Log.LogInfoFiltered("Equipment", $"Equipping {equipment} -> {equippable.name} (\"{equippable.displayName}\")");
         PerkManager.instance.CurrentlyEquipped.Add(equippable);
     }
+
+    public static void SetLocalWeapon(Equipment weapon)
+    {
+        PerkManager.instance.CurrentlyEquipped.RemoveAll(e => e == null || Weapons.Contains(Convert(e)));
+        if (weapon != Equipment.Invalid)
+        {
+            EquipEquipment(weapon);
+        }
+    }
     
     public static Equipment Convert(Equippable equip)
     {

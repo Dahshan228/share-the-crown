@@ -32,7 +32,12 @@ public static class CommandUnitsPatch
         {
             return;
         }
-        
+
+        // A commanded unit can be destroyed (game 1.0.7 guards this in vanilla Update); one dead entry would
+        // throw on every frame below and in Place/Hold, so drop them before anything reads the lists.
+        units.Value.RemoveAll(u => u == null);
+        Traverse.Create(self).Field<List<PathfindMovementPlayerunit>>("playerUnitsCommandingBuffer").Value.RemoveAll(u => u == null);
+
         if (self.commanding)
         {
             HandleCommanding(self, data);

@@ -52,4 +52,13 @@ arachnophobia, UI scale), audio. A joined player's copies of these never feed ba
 Launch the game with `-tfmp-role host -tfmp-scenario fake` (small window; audio muted; saves are never written in this
 mode). It hosts, joins a scripted second player over a local socket, and plays three rounds (two victories, one defeat)
 with back-to-map pressed by each side. Results go to `BepInEx\tfmp-test-results-host.log`. Normal launches never run any
-of this. Two real instances of the Game Pass build cannot run side by side (it is a packaged, single-instance app).
+of this.
+
+Two real copies: `powershell -File tools\run-two.ps1` starts a host and a client copy on this PC, joined over
+127.0.0.1, and runs `Main/Test/TestDriver.cs` on both (four rounds: both sides opening, picking, backing out, plus
+mid-night dawn Retry Day from the client).
+Results go to `BepInEx\tfmp-test-results-host.log` and `-client.log`. Launching `thronefall.exe` a second time goes
+through GameLaunchHelper, which hands off to the running copy and exits. The runner uses
+`Invoke-CommandInDesktopPackage` to start the exe inside the package directly. Unity's `single-instance=` line in
+`thronefall_Data\boot.config` also stops a second copy, so the runner removes it while the copies start and then
+restores the file. `-Scenario fake` runs the single-copy test the same way.

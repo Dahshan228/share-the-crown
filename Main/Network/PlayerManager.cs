@@ -85,7 +85,8 @@ public class PlayerManager
     public ushort GenerateID()
     {
         ushort id;
-        do { id = (ushort)Random.Range(0, ushort.MaxValue); }
+        // 0 means "not assigned yet" on the client, so never hand it out.
+        do { id = (ushort)Random.Range(1, ushort.MaxValue); }
         while (_players.ContainsKey(id));
         return id;
     }
@@ -223,7 +224,7 @@ public class PlayerManager
 
     public IEnumerable<Player> GetAllPlayers()
     {
-        return _players.Select(p => p.Value);
+        return _players.Values.ToList(); // snapshot: callers may add or remove players while iterating
     }
 
     public IEnumerable<PlayerNetworkData> GetAllPlayerData()

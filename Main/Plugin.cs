@@ -22,7 +22,7 @@ namespace ThronefallMP
     {
         // "xbox" keeps this port's lobbies apart from everything else on the shared Spacewar app id; bump "r" on
         // any gameplay change so mismatched builds can't see or join each other.
-        public const string VersionString = $"thronefall_mp_xbox_r6_{PluginInfo.PLUGIN_VERSION}";
+        public const string VersionString = $"thronefall_mp_xbox_r7_{PluginInfo.PLUGIN_VERSION}";
         public static readonly System.Random Random = new();
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
