@@ -4,8 +4,8 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "Dahshan228"
 name = "ShareTheCrownCrossplay"
-versionNumber = "1.4.2"
-description = "Crossplay co-op for Thronefall on Steam & PC Game Pass: Spacewar P2P, per-player weapons, union perks, host-only mutators, multi-king perk/boss fixes, and isolated MP saves."
+versionNumber = "1.4.3"
+description = "Play Thronefall co-op online between Steam and PC Game Pass! Pick your own weapon, share perks, build together, and keep solo saves separate."
 websiteUrl = "https://github.com/Dahshan228/share-the-crown"
 containsNsfwContent = false
 [package.dependencies]

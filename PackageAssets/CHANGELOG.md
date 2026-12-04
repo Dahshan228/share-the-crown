@@ -1,5 +1,8 @@
 # Changelog
 
+### 1.4.3 — Player-Friendly Mod Page & New Icon
+* Rewrote the mod page description in plain language for normal players and replaced the mod icon (no gameplay or network changes — still fully crossplay-compatible with `v1.4.2`!).
+
 ### 1.4.2 — Documentation & Detailed Mechanics Update
 * Added the full step-by-step multiplayer guide and complete perk, weapon, mutator, economy, boss, building, revive, and save-isolation breakdown to the mod description (`README.md`) and updated version metadata to `1.4.2`.
 
